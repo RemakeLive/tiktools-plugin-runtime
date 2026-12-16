@@ -28,8 +28,8 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 
 use super::{
     events::EventsPush,
+    host::NativeAliases,
     host::{HostConfig, QuickJsHost},
-    modules::NativeAliases,
 };
 use crate::{
     types::StartupUncertainHandler,
@@ -230,7 +230,7 @@ const DIRECT_CALL_TIMEOUT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 /// Guest-visible context for `call(request, context)`: plugin identity only.
 /// Host capabilities arrive through Rust capability modules such as
-/// [`EVENTS_CAPABILITY`]; this object stays additive so guests can ignore
+/// `tiktools:events`; this object stays additive so guests can ignore
 /// unknown fields.
 fn guest_context(manifest: &PluginManifest) -> serde_json::Value {
     serde_json::json!({
@@ -446,7 +446,7 @@ fn run_vm_owner(args: VmOwnerArgs) -> Result<(), PluginLoaderError> {
     }
     // Initial pump: run anything load queued (native handshake callbacks)
     // before sleeping, so the first idle state is fully drained.
-    host.pump();
+    host.pump()?;
     loop {
         // Block with no timeout: commands and host-event wakes are the only
         // work sources — guest timers always drain inside the call that
@@ -506,7 +506,7 @@ fn run_vm_owner(args: VmOwnerArgs) -> Result<(), PluginLoaderError> {
         }
         // Pump after every call and every wake so queued native callbacks
         // execute promptly without an arriving plugin request.
-        host.pump();
+        host.pump()?;
     }
     // Fail waiters queued behind the shutdown instead of leaving them on
     // their deadlines; mirrors the generic worker.

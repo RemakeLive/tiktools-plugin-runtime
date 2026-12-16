@@ -7,9 +7,6 @@ members = [
 ]
 exclude = ["crates/tiktools-plugin-loader/tests/fixtures/native-tsfn", "crates/tiktools-plugin-loader/tests/fixtures/musl-probe"]
 
-[profile.test.package.rquickjs-sys]
-opt-level = 3
-
 [workspace.package]
 version = "4.7.0"
 edition = "2021"
@@ -34,4 +31,4 @@ url = "2.5.9"
 zip = { version = "9.8.1", default-features = false, features = ["deflate"] }
 base64 = "0.23.1"
 getrandom = "0.4.3"
-rquickjs = { version = "0.14.0", features = ["loader", "futures", "array-buffer", "classes", "properties"] }
+tiktools-js-client = { git = "https://github.com/RemakeLive/tiktools-js-runtime", rev = "b67ef541568e0104ddf1f74f51f658c9e6cef793", features = ["embedded"] }
