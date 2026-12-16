@@ -31,4 +31,4 @@ url = "2.5.9"
 zip = { version = "9.8.1", default-features = false, features = ["deflate"] }
 base64 = "0.23.1"
 getrandom = "0.4.3"
-tiktools-js-client = { git = "https://github.com/RemakeLive/tiktools-js-runtime", rev = "349e9f502a7db21ff9599fc901987d168ad846f2", features = ["embedded"] }
+tiktools-js-client = { git = "https://github.com/RemakeLive/tiktools-js-runtime", rev = "7b9c2f68de3917ef2988446b9e680564fee4d0c6", features = ["embedded"] }
