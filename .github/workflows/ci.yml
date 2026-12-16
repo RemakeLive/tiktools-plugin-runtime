@@ -1,0 +1,49 @@
+name: Runtime
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  runtime:
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+        shell: bash
+      - uses: TheMrMilchmann/setup-msvc-dev@b01428496a7be6ea8716337c299ffccc9fadc0c8
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347
+        with:
+          tool: cargo-nextest@0.9.136
+      - if: runner.os == 'Linux'
+        run: |
+          rustup target add x86_64-unknown-linux-musl
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo nextest run --workspace --locked --no-tests fail
+      - run: cargo test --workspace --locked --doc
+      - if: runner.os == 'Linux'
+        run: cargo test --locked -p tiktools-plugin-loader --no-default-features --lib
+      - name: Stress the isolated timeout fixture on native Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP 'timeout-fixture.toml'
+          @('[profile.default]', 'global-timeout = "1m"', 'leak-timeout = { period = "200ms", result = "fail" }') | Set-Content -LiteralPath $config -Encoding utf8
+          cargo nextest run --workspace --locked --config-file "$config" --no-tests fail --retries 0 --stress-count 10 -E 'test(=process::tests::timed_out_call_fails_open_and_leaves_the_child_for_reclaim)'

@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/tiktools-plugin-loader",
+    "crates/tiktools-plugin-package",
+    "crates/tiktools-plugin-registry",
+]
+exclude = ["crates/tiktools-plugin-loader/tests/fixtures/native-tsfn", "crates/tiktools-plugin-loader/tests/fixtures/musl-probe"]
+
+[profile.test.package.rquickjs-sys]
+opt-level = 3
+
+[workspace.package]
+version = "4.7.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.100"
+
+[workspace.dependencies]
+tiktools-plugin-api = { git = "https://github.com/RemakeLive/tiktools-plugin-sdk.git", rev = "88363b3eaad85ac45036e93b1074e9748df134b7" }
+tiktools-plugin-sdk = { git = "https://github.com/RemakeLive/tiktools-plugin-sdk.git", rev = "88363b3eaad85ac45036e93b1074e9748df134b7" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+semver = { version = "1.0.28", features = ["serde"] }
+schemars = "1.2.3"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "macros", "time", "net", "io-util", "io-std", "fs"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query", "rustls-no-provider"] }
+libloading = "0.9.1"
+sha2 = "0.11.1"
+ring = "0.17.14"
+url = "2.5.9"
+zip = { version = "9.8.1", default-features = false, features = ["deflate"] }
+base64 = "0.23.1"
+getrandom = "0.4.3"
+rquickjs = { version = "0.14.0", features = ["loader", "futures", "array-buffer", "classes", "properties"] }

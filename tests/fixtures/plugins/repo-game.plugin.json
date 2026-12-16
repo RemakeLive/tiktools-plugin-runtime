@@ -1,0 +1,1474 @@
+{
+  "schemaVersion": 3,
+  "id": "repo.game",
+  "name": "R.E.P.O. Game",
+  "version": "1.0.0",
+  "publisher": "tiktools",
+  "license": "MIT",
+  "engines": {
+    "tiktools": ">=0.3.3, <5.0.0"
+  },
+  "categories": [
+    "games",
+    "integrations"
+  ],
+  "repository": "https://github.com/nglmercer/plugins-example-tiktools",
+  "description": "Control R.E.P.O. gameplay through its local REST API.",
+  "icon": "terminal",
+  "tags": [
+    "game",
+    "repo",
+    "tiktok",
+    "interactive"
+  ],
+  "runtime": "declarative",
+  "capabilities": [
+    "http.request"
+  ],
+  "permissions": [],
+  "http": {
+    "baseUrl": "{{ settings.serverUrl }}",
+    "timeoutMs": 10000,
+    "auth": {
+      "type": "bearer",
+      "tokenSetting": "apiToken"
+    },
+    "health": {
+      "path": "/health",
+      "timeoutMs": 5000,
+      "readinessField": "gameplayReady"
+    },
+    "tokenImport": {
+      "format": "ini",
+      "fileName": "org.repo.rest-api.cfg",
+      "section": "HTTP",
+      "key": "AuthenticationToken",
+      "minLength": 43,
+      "discovery": {
+        "steamFolder": "REPO",
+        "modManagerGame": "REPO",
+        "relativePath": "BepInEx/config/org.repo.rest-api.cfg"
+      },
+      "connection": {
+        "setting": "serverUrl",
+        "section": "HTTP",
+        "hostKey": "Host",
+        "portKey": "Port"
+      }
+    }
+  },
+  "settings": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "serverUrl": {
+          "type": "string",
+          "format": "uri",
+          "title": "Server URL",
+          "default": "http://127.0.0.1:17453"
+        },
+        "apiToken": {
+          "type": "string",
+          "title": "API token",
+          "secret": true,
+          "description": "Use Connect automatically or select the game/profile folder. File import and manual token entry remain available."
+        },
+        "positionMode": {
+          "type": "string",
+          "title": "Default spawn position",
+          "default": "random_player",
+          "enum": [
+            "near_player",
+            "random_player",
+            "random_valid",
+            "world_position"
+          ]
+        },
+        "quantity": {
+          "type": "integer",
+          "title": "Default quantity",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 10
+        },
+        "playerId": {
+          "type": "string",
+          "title": "Default player ID",
+          "default": ""
+        }
+      }
+    },
+    "uiHints": {
+      "fields": {
+        "apiToken": {
+          "secret": true
+        },
+        "playerId": {
+          "optionsFrom": "plugin-action-options:repo.game.heal-player:playerId",
+          "kind": "select"
+        }
+      }
+    }
+  },
+  "pages": [
+    {
+      "id": "connection",
+      "title": {
+        "default": "R.E.P.O. connection"
+      },
+      "icon": "terminal",
+      "sections": [
+        {
+          "kind": "text",
+          "text": {
+            "default": "Start R.E.P.O. with REPOapi once. Use Connect automatically and choose your Steam installation or active mod profile. If it is not found, select the game/profile folder. TikTools imports the token and API port without showing credentials. Gameplay requires an active level and host authority."
+          }
+        },
+        {
+          "kind": "connection"
+        }
+      ]
+    }
+  ],
+  "actionTypes": [
+    {
+      "id": "repo.game.spawn-enemy",
+      "version": 1,
+      "title": {
+        "default": "Spawn enemy",
+        "i18key": "repo.game.spawn-enemy.title"
+      },
+      "description": {
+        "default": "Spawn enemy. Requires host gameplay readiness.",
+        "i18key": "repo.game.spawn-enemy.description"
+      },
+      "tag": "repo",
+      "icon": "terminal",
+      "category": "R.E.P.O.",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "enemyId",
+          "label": {
+            "default": "Enemy",
+            "i18key": "repo.game.spawn-enemy.enemyId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.spawn-enemy:enemyId"
+        },
+        {
+          "key": "quantity",
+          "label": {
+            "default": "Quantity (blank uses setting)",
+            "i18key": "repo.game.spawn-enemy.quantity.label"
+          },
+          "kind": "number",
+          "value": "",
+          "min": 1,
+          "max": 10
+        },
+        {
+          "key": "positionMode",
+          "label": {
+            "default": "Position",
+            "i18key": "repo.game.spawn-enemy.positionMode.label"
+          },
+          "kind": "select",
+          "value": "",
+          "options": [
+            {
+              "value": "",
+              "label": {
+                "default": "Use default",
+                "i18key": "repo.game.spawn-enemy.positionMode.empty"
+              }
+            },
+            {
+              "value": "near_player",
+              "label": {
+                "default": "Near player",
+                "i18key": "repo.game.spawn-enemy.positionMode.near_player"
+              }
+            },
+            {
+              "value": "random_player",
+              "label": {
+                "default": "Random player",
+                "i18key": "repo.game.spawn-enemy.positionMode.random_player"
+              }
+            },
+            {
+              "value": "random_valid",
+              "label": {
+                "default": "Random valid",
+                "i18key": "repo.game.spawn-enemy.positionMode.random_valid"
+              }
+            },
+            {
+              "value": "world_position",
+              "label": {
+                "default": "World position",
+                "i18key": "repo.game.spawn-enemy.positionMode.world_position"
+              }
+            }
+          ]
+        },
+        {
+          "key": "playerId",
+          "label": {
+            "default": "Player (near player only)",
+            "i18key": "repo.game.spawn-enemy.playerId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.spawn-enemy:playerId"
+        },
+        {
+          "key": "x",
+          "label": {
+            "default": "X (world position only)",
+            "i18key": "repo.game.spawn-enemy.x.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "key": "y",
+          "label": {
+            "default": "Y (world position only)",
+            "i18key": "repo.game.spawn-enemy.y.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "key": "z",
+          "label": {
+            "default": "Z (world position only)",
+            "i18key": "repo.game.spawn-enemy.z.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/spawn/enemy",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyJson": {
+          "enemyId": {
+            "$value": "config.enemyId"
+          },
+          "quantity": {
+            "$number": "config.quantity",
+            "fallback": "settings.quantity",
+            "min": 1,
+            "max": 10,
+            "integer": true
+          }
+        },
+        "idempotency": {
+          "enabled": true,
+          "header": "Idempotency-Key"
+        },
+        "timeoutMs": 10000,
+        "bodyVariants": {
+          "field": "positionMode",
+          "values": {
+            "near_player": {
+              "position": {
+                "mode": "near_player",
+                "playerId": {
+                  "$value": "config.playerId",
+                  "fallback": "settings.playerId"
+                }
+              }
+            },
+            "random_player": {
+              "position": {
+                "mode": "random_player"
+              }
+            },
+            "random_valid": {
+              "position": {
+                "mode": "random_valid"
+              }
+            },
+            "world_position": {
+              "position": {
+                "mode": "world_position",
+                "x": {
+                  "$number": "config.x",
+                  "min": -10000,
+                  "max": 10000
+                },
+                "y": {
+                  "$number": "config.y",
+                  "min": -10000,
+                  "max": 10000
+                },
+                "z": {
+                  "$number": "config.z",
+                  "min": -10000,
+                  "max": 10000
+                }
+              }
+            }
+          }
+        }
+      },
+      "optionSources": {
+        "enemyId": {
+          "path": "/api/catalog/enemies",
+          "itemsPath": "enemies",
+          "valuePath": "id",
+          "labelPath": "name"
+        },
+        "playerId": {
+          "path": "/api/players",
+          "itemsPath": "players",
+          "valuePath": "id",
+          "labelPath": "name"
+        }
+      }
+    },
+    {
+      "id": "repo.game.spawn-item",
+      "version": 1,
+      "title": {
+        "default": "Spawn item",
+        "i18key": "repo.game.spawn-item.title"
+      },
+      "description": {
+        "default": "Spawn item. Requires host gameplay readiness.",
+        "i18key": "repo.game.spawn-item.description"
+      },
+      "tag": "repo",
+      "icon": "terminal",
+      "category": "R.E.P.O.",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "itemId",
+          "label": {
+            "default": "Item",
+            "i18key": "repo.game.spawn-item.itemId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.spawn-item:itemId"
+        },
+        {
+          "key": "quantity",
+          "label": {
+            "default": "Quantity (blank uses setting)",
+            "i18key": "repo.game.spawn-item.quantity.label"
+          },
+          "kind": "number",
+          "value": "",
+          "min": 1,
+          "max": 10
+        },
+        {
+          "key": "positionMode",
+          "label": {
+            "default": "Position",
+            "i18key": "repo.game.spawn-item.positionMode.label"
+          },
+          "kind": "select",
+          "value": "",
+          "options": [
+            {
+              "value": "",
+              "label": {
+                "default": "Use default",
+                "i18key": "repo.game.spawn-item.positionMode.empty"
+              }
+            },
+            {
+              "value": "near_player",
+              "label": {
+                "default": "Near player",
+                "i18key": "repo.game.spawn-item.positionMode.near_player"
+              }
+            },
+            {
+              "value": "random_player",
+              "label": {
+                "default": "Random player",
+                "i18key": "repo.game.spawn-item.positionMode.random_player"
+              }
+            },
+            {
+              "value": "random_valid",
+              "label": {
+                "default": "Random valid",
+                "i18key": "repo.game.spawn-item.positionMode.random_valid"
+              }
+            },
+            {
+              "value": "world_position",
+              "label": {
+                "default": "World position",
+                "i18key": "repo.game.spawn-item.positionMode.world_position"
+              }
+            }
+          ]
+        },
+        {
+          "key": "playerId",
+          "label": {
+            "default": "Player (near player only)",
+            "i18key": "repo.game.spawn-item.playerId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.spawn-item:playerId"
+        },
+        {
+          "key": "x",
+          "label": {
+            "default": "X (world position only)",
+            "i18key": "repo.game.spawn-item.x.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "key": "y",
+          "label": {
+            "default": "Y (world position only)",
+            "i18key": "repo.game.spawn-item.y.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "key": "z",
+          "label": {
+            "default": "Z (world position only)",
+            "i18key": "repo.game.spawn-item.z.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/spawn/item",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyJson": {
+          "itemId": {
+            "$value": "config.itemId"
+          },
+          "quantity": {
+            "$number": "config.quantity",
+            "fallback": "settings.quantity",
+            "min": 1,
+            "max": 10,
+            "integer": true
+          }
+        },
+        "idempotency": {
+          "enabled": true,
+          "header": "Idempotency-Key"
+        },
+        "timeoutMs": 10000,
+        "bodyVariants": {
+          "field": "positionMode",
+          "values": {
+            "near_player": {
+              "position": {
+                "mode": "near_player",
+                "playerId": {
+                  "$value": "config.playerId",
+                  "fallback": "settings.playerId"
+                }
+              }
+            },
+            "random_player": {
+              "position": {
+                "mode": "random_player"
+              }
+            },
+            "random_valid": {
+              "position": {
+                "mode": "random_valid"
+              }
+            },
+            "world_position": {
+              "position": {
+                "mode": "world_position",
+                "x": {
+                  "$number": "config.x",
+                  "min": -10000,
+                  "max": 10000
+                },
+                "y": {
+                  "$number": "config.y",
+                  "min": -10000,
+                  "max": 10000
+                },
+                "z": {
+                  "$number": "config.z",
+                  "min": -10000,
+                  "max": 10000
+                }
+              }
+            }
+          }
+        }
+      },
+      "optionSources": {
+        "itemId": {
+          "path": "/api/catalog/items",
+          "itemsPath": "items",
+          "valuePath": "id",
+          "labelPath": "name"
+        },
+        "playerId": {
+          "path": "/api/players",
+          "itemsPath": "players",
+          "valuePath": "id",
+          "labelPath": "name"
+        }
+      }
+    },
+    {
+      "id": "repo.game.spawn-valuable",
+      "version": 1,
+      "title": {
+        "default": "Spawn valuable",
+        "i18key": "repo.game.spawn-valuable.title"
+      },
+      "description": {
+        "default": "Spawn valuable. Requires host gameplay readiness.",
+        "i18key": "repo.game.spawn-valuable.description"
+      },
+      "tag": "repo",
+      "icon": "terminal",
+      "category": "R.E.P.O.",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "valuableId",
+          "label": {
+            "default": "Valuable",
+            "i18key": "repo.game.spawn-valuable.valuableId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.spawn-valuable:valuableId"
+        },
+        {
+          "key": "quantity",
+          "label": {
+            "default": "Quantity (blank uses setting)",
+            "i18key": "repo.game.spawn-valuable.quantity.label"
+          },
+          "kind": "number",
+          "value": "",
+          "min": 1,
+          "max": 10
+        },
+        {
+          "key": "positionMode",
+          "label": {
+            "default": "Position",
+            "i18key": "repo.game.spawn-valuable.positionMode.label"
+          },
+          "kind": "select",
+          "value": "",
+          "options": [
+            {
+              "value": "",
+              "label": {
+                "default": "Use default",
+                "i18key": "repo.game.spawn-valuable.positionMode.empty"
+              }
+            },
+            {
+              "value": "near_player",
+              "label": {
+                "default": "Near player",
+                "i18key": "repo.game.spawn-valuable.positionMode.near_player"
+              }
+            },
+            {
+              "value": "random_player",
+              "label": {
+                "default": "Random player",
+                "i18key": "repo.game.spawn-valuable.positionMode.random_player"
+              }
+            },
+            {
+              "value": "random_valid",
+              "label": {
+                "default": "Random valid",
+                "i18key": "repo.game.spawn-valuable.positionMode.random_valid"
+              }
+            },
+            {
+              "value": "world_position",
+              "label": {
+                "default": "World position",
+                "i18key": "repo.game.spawn-valuable.positionMode.world_position"
+              }
+            }
+          ]
+        },
+        {
+          "key": "playerId",
+          "label": {
+            "default": "Player (near player only)",
+            "i18key": "repo.game.spawn-valuable.playerId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.spawn-valuable:playerId"
+        },
+        {
+          "key": "x",
+          "label": {
+            "default": "X (world position only)",
+            "i18key": "repo.game.spawn-valuable.x.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "key": "y",
+          "label": {
+            "default": "Y (world position only)",
+            "i18key": "repo.game.spawn-valuable.y.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "key": "z",
+          "label": {
+            "default": "Z (world position only)",
+            "i18key": "repo.game.spawn-valuable.z.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/spawn/valuable",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyJson": {
+          "valuableId": {
+            "$value": "config.valuableId"
+          },
+          "quantity": {
+            "$number": "config.quantity",
+            "fallback": "settings.quantity",
+            "min": 1,
+            "max": 10,
+            "integer": true
+          }
+        },
+        "idempotency": {
+          "enabled": true,
+          "header": "Idempotency-Key"
+        },
+        "timeoutMs": 10000,
+        "bodyVariants": {
+          "field": "positionMode",
+          "values": {
+            "near_player": {
+              "position": {
+                "mode": "near_player",
+                "playerId": {
+                  "$value": "config.playerId",
+                  "fallback": "settings.playerId"
+                }
+              }
+            },
+            "random_player": {
+              "position": {
+                "mode": "random_player"
+              }
+            },
+            "random_valid": {
+              "position": {
+                "mode": "random_valid"
+              }
+            },
+            "world_position": {
+              "position": {
+                "mode": "world_position",
+                "x": {
+                  "$number": "config.x",
+                  "min": -10000,
+                  "max": 10000
+                },
+                "y": {
+                  "$number": "config.y",
+                  "min": -10000,
+                  "max": 10000
+                },
+                "z": {
+                  "$number": "config.z",
+                  "min": -10000,
+                  "max": 10000
+                }
+              }
+            }
+          }
+        }
+      },
+      "optionSources": {
+        "valuableId": {
+          "path": "/api/catalog/valuables",
+          "itemsPath": "valuables",
+          "valuePath": "id",
+          "labelPath": "name"
+        },
+        "playerId": {
+          "path": "/api/players",
+          "itemsPath": "players",
+          "valuePath": "id",
+          "labelPath": "name"
+        }
+      }
+    },
+    {
+      "id": "repo.game.spawn-upgrade",
+      "version": 1,
+      "title": {
+        "default": "Spawn upgrade",
+        "i18key": "repo.game.spawn-upgrade.title"
+      },
+      "description": {
+        "default": "Spawn a physical upgrade pickup; does not directly grant a player an upgrade.",
+        "i18key": "repo.game.spawn-upgrade.description"
+      },
+      "tag": "repo",
+      "icon": "terminal",
+      "category": "R.E.P.O.",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "upgradeId",
+          "label": {
+            "default": "Upgrade",
+            "i18key": "repo.game.spawn-upgrade.upgradeId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.spawn-upgrade:upgradeId"
+        },
+        {
+          "key": "quantity",
+          "label": {
+            "default": "Quantity (blank uses setting)",
+            "i18key": "repo.game.spawn-upgrade.quantity.label"
+          },
+          "kind": "number",
+          "value": "",
+          "min": 1,
+          "max": 10
+        },
+        {
+          "key": "positionMode",
+          "label": {
+            "default": "Position",
+            "i18key": "repo.game.spawn-upgrade.positionMode.label"
+          },
+          "kind": "select",
+          "value": "",
+          "options": [
+            {
+              "value": "",
+              "label": {
+                "default": "Use default",
+                "i18key": "repo.game.spawn-upgrade.positionMode.empty"
+              }
+            },
+            {
+              "value": "near_player",
+              "label": {
+                "default": "Near player",
+                "i18key": "repo.game.spawn-upgrade.positionMode.near_player"
+              }
+            },
+            {
+              "value": "random_player",
+              "label": {
+                "default": "Random player",
+                "i18key": "repo.game.spawn-upgrade.positionMode.random_player"
+              }
+            },
+            {
+              "value": "random_valid",
+              "label": {
+                "default": "Random valid",
+                "i18key": "repo.game.spawn-upgrade.positionMode.random_valid"
+              }
+            },
+            {
+              "value": "world_position",
+              "label": {
+                "default": "World position",
+                "i18key": "repo.game.spawn-upgrade.positionMode.world_position"
+              }
+            }
+          ]
+        },
+        {
+          "key": "playerId",
+          "label": {
+            "default": "Player (near player only)",
+            "i18key": "repo.game.spawn-upgrade.playerId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.spawn-upgrade:playerId"
+        },
+        {
+          "key": "x",
+          "label": {
+            "default": "X (world position only)",
+            "i18key": "repo.game.spawn-upgrade.x.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "key": "y",
+          "label": {
+            "default": "Y (world position only)",
+            "i18key": "repo.game.spawn-upgrade.y.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        },
+        {
+          "key": "z",
+          "label": {
+            "default": "Z (world position only)",
+            "i18key": "repo.game.spawn-upgrade.z.label"
+          },
+          "kind": "number",
+          "value": "0",
+          "min": -10000,
+          "max": 10000
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/spawn/upgrade",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyJson": {
+          "upgradeId": {
+            "$value": "config.upgradeId"
+          },
+          "quantity": {
+            "$number": "config.quantity",
+            "fallback": "settings.quantity",
+            "min": 1,
+            "max": 10,
+            "integer": true
+          }
+        },
+        "idempotency": {
+          "enabled": true,
+          "header": "Idempotency-Key"
+        },
+        "timeoutMs": 10000,
+        "bodyVariants": {
+          "field": "positionMode",
+          "values": {
+            "near_player": {
+              "position": {
+                "mode": "near_player",
+                "playerId": {
+                  "$value": "config.playerId",
+                  "fallback": "settings.playerId"
+                }
+              }
+            },
+            "random_player": {
+              "position": {
+                "mode": "random_player"
+              }
+            },
+            "random_valid": {
+              "position": {
+                "mode": "random_valid"
+              }
+            },
+            "world_position": {
+              "position": {
+                "mode": "world_position",
+                "x": {
+                  "$number": "config.x",
+                  "min": -10000,
+                  "max": 10000
+                },
+                "y": {
+                  "$number": "config.y",
+                  "min": -10000,
+                  "max": 10000
+                },
+                "z": {
+                  "$number": "config.z",
+                  "min": -10000,
+                  "max": 10000
+                }
+              }
+            }
+          }
+        }
+      },
+      "optionSources": {
+        "upgradeId": {
+          "path": "/api/catalog/upgrades",
+          "itemsPath": "upgrades",
+          "valuePath": "id",
+          "labelPath": "name"
+        },
+        "playerId": {
+          "path": "/api/players",
+          "itemsPath": "players",
+          "valuePath": "id",
+          "labelPath": "name"
+        }
+      }
+    },
+    {
+      "id": "repo.game.heal-player",
+      "version": 1,
+      "title": {
+        "default": "Heal player",
+        "i18key": "repo.game.heal-player.title"
+      },
+      "description": {
+        "default": "Heal player. Requires host gameplay readiness.",
+        "i18key": "repo.game.heal-player.description"
+      },
+      "tag": "repo",
+      "icon": "terminal",
+      "category": "R.E.P.O.",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "playerId",
+          "label": {
+            "default": "Player",
+            "i18key": "repo.game.heal-player.playerId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.heal-player:playerId"
+        },
+        {
+          "key": "amount",
+          "label": {
+            "default": "Heal amount",
+            "i18key": "repo.game.heal-player.amount.label"
+          },
+          "kind": "number",
+          "value": "25",
+          "min": 1,
+          "max": 100
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/player/heal",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyJson": {
+          "playerId": {
+            "$value": "config.playerId",
+            "fallback": "settings.playerId"
+          },
+          "amount": {
+            "$number": "config.amount",
+            "min": 1,
+            "max": 100,
+            "integer": true
+          }
+        },
+        "idempotency": {
+          "enabled": true,
+          "header": "Idempotency-Key"
+        },
+        "timeoutMs": 10000
+      },
+      "optionSources": {
+        "playerId": {
+          "path": "/api/players",
+          "itemsPath": "players",
+          "valuePath": "id",
+          "labelPath": "name"
+        }
+      }
+    },
+    {
+      "id": "repo.game.revive-player",
+      "version": 1,
+      "title": {
+        "default": "Revive player",
+        "i18key": "repo.game.revive-player.title"
+      },
+      "description": {
+        "default": "Revive player. Requires host gameplay readiness.",
+        "i18key": "repo.game.revive-player.description"
+      },
+      "tag": "repo",
+      "icon": "terminal",
+      "category": "R.E.P.O.",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "playerId",
+          "label": {
+            "default": "Player",
+            "i18key": "repo.game.revive-player.playerId.label"
+          },
+          "kind": "select",
+          "value": "",
+          "optionsFrom": "plugin-action-options:repo.game.revive-player:playerId"
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/player/revive",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyJson": {
+          "playerId": {
+            "$value": "config.playerId",
+            "fallback": "settings.playerId"
+          }
+        },
+        "idempotency": {
+          "enabled": true,
+          "header": "Idempotency-Key"
+        },
+        "timeoutMs": 10000
+      },
+      "optionSources": {
+        "playerId": {
+          "path": "/api/players",
+          "itemsPath": "players",
+          "valuePath": "id",
+          "labelPath": "name"
+        }
+      }
+    },
+    {
+      "id": "repo.game.clear-enemies",
+      "version": 1,
+      "title": {
+        "default": "Clear API-spawned enemies",
+        "i18key": "repo.game.clear-enemies.title"
+      },
+      "description": {
+        "default": "Clear API-spawned enemies. Requires host gameplay readiness.",
+        "i18key": "repo.game.clear-enemies.description"
+      },
+      "tag": "repo",
+      "icon": "terminal",
+      "category": "R.E.P.O.",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [],
+      "http": {
+        "method": "POST",
+        "path": "/api/enemies/clear",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyJson": {},
+        "idempotency": {
+          "enabled": true,
+          "header": "Idempotency-Key"
+        },
+        "timeoutMs": 10000
+      },
+      "optionSources": {}
+    },
+    {
+      "id": "repo.game.despawn-enemy",
+      "version": 1,
+      "title": {
+        "default": "Despawn API-spawned enemy",
+        "i18key": "repo.game.despawn-enemy.title"
+      },
+      "description": {
+        "default": "Despawn API-spawned enemy. Requires host gameplay readiness.",
+        "i18key": "repo.game.despawn-enemy.description"
+      },
+      "tag": "repo",
+      "icon": "terminal",
+      "category": "R.E.P.O.",
+      "requiredCapabilities": [
+        "http.request"
+      ],
+      "fields": [
+        {
+          "key": "enemyId",
+          "label": {
+            "default": "Spawned enemy instance ID",
+            "i18key": "repo.game.despawn-enemy.enemyId.label"
+          },
+          "kind": "text",
+          "value": ""
+        }
+      ],
+      "http": {
+        "method": "POST",
+        "path": "/api/enemies/despawn",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "bodyJson": {
+          "enemyId": {
+            "$value": "config.enemyId"
+          }
+        },
+        "idempotency": {
+          "enabled": true,
+          "header": "Idempotency-Key"
+        },
+        "timeoutMs": 10000
+      },
+      "optionSources": {}
+    }
+  ],
+  "translations": {
+    "en": {
+      "repo.game.spawn-enemy.title": "Spawn enemy",
+      "repo.game.spawn-enemy.description": "Spawn enemy. Requires host gameplay readiness.",
+      "repo.game.spawn-enemy.enemyId.label": "Enemy",
+      "repo.game.spawn-enemy.quantity.label": "Quantity (blank uses setting)",
+      "repo.game.spawn-enemy.positionMode.label": "Position",
+      "repo.game.spawn-enemy.positionMode.empty": "Use default",
+      "repo.game.spawn-enemy.positionMode.near_player": "Near player",
+      "repo.game.spawn-enemy.positionMode.random_player": "Random player",
+      "repo.game.spawn-enemy.positionMode.random_valid": "Random valid",
+      "repo.game.spawn-enemy.positionMode.world_position": "World position",
+      "repo.game.spawn-enemy.playerId.label": "Player (near player only)",
+      "repo.game.spawn-enemy.x.label": "X (world position only)",
+      "repo.game.spawn-enemy.y.label": "Y (world position only)",
+      "repo.game.spawn-enemy.z.label": "Z (world position only)",
+      "repo.game.spawn-item.title": "Spawn item",
+      "repo.game.spawn-item.description": "Spawn item. Requires host gameplay readiness.",
+      "repo.game.spawn-item.itemId.label": "Item",
+      "repo.game.spawn-item.quantity.label": "Quantity (blank uses setting)",
+      "repo.game.spawn-item.positionMode.label": "Position",
+      "repo.game.spawn-item.positionMode.empty": "Use default",
+      "repo.game.spawn-item.positionMode.near_player": "Near player",
+      "repo.game.spawn-item.positionMode.random_player": "Random player",
+      "repo.game.spawn-item.positionMode.random_valid": "Random valid",
+      "repo.game.spawn-item.positionMode.world_position": "World position",
+      "repo.game.spawn-item.playerId.label": "Player (near player only)",
+      "repo.game.spawn-item.x.label": "X (world position only)",
+      "repo.game.spawn-item.y.label": "Y (world position only)",
+      "repo.game.spawn-item.z.label": "Z (world position only)",
+      "repo.game.spawn-valuable.title": "Spawn valuable",
+      "repo.game.spawn-valuable.description": "Spawn valuable. Requires host gameplay readiness.",
+      "repo.game.spawn-valuable.valuableId.label": "Valuable",
+      "repo.game.spawn-valuable.quantity.label": "Quantity (blank uses setting)",
+      "repo.game.spawn-valuable.positionMode.label": "Position",
+      "repo.game.spawn-valuable.positionMode.empty": "Use default",
+      "repo.game.spawn-valuable.positionMode.near_player": "Near player",
+      "repo.game.spawn-valuable.positionMode.random_player": "Random player",
+      "repo.game.spawn-valuable.positionMode.random_valid": "Random valid",
+      "repo.game.spawn-valuable.positionMode.world_position": "World position",
+      "repo.game.spawn-valuable.playerId.label": "Player (near player only)",
+      "repo.game.spawn-valuable.x.label": "X (world position only)",
+      "repo.game.spawn-valuable.y.label": "Y (world position only)",
+      "repo.game.spawn-valuable.z.label": "Z (world position only)",
+      "repo.game.spawn-upgrade.title": "Spawn upgrade",
+      "repo.game.spawn-upgrade.description": "Spawn a physical upgrade pickup; does not directly grant a player an upgrade.",
+      "repo.game.spawn-upgrade.upgradeId.label": "Upgrade",
+      "repo.game.spawn-upgrade.quantity.label": "Quantity (blank uses setting)",
+      "repo.game.spawn-upgrade.positionMode.label": "Position",
+      "repo.game.spawn-upgrade.positionMode.empty": "Use default",
+      "repo.game.spawn-upgrade.positionMode.near_player": "Near player",
+      "repo.game.spawn-upgrade.positionMode.random_player": "Random player",
+      "repo.game.spawn-upgrade.positionMode.random_valid": "Random valid",
+      "repo.game.spawn-upgrade.positionMode.world_position": "World position",
+      "repo.game.spawn-upgrade.playerId.label": "Player (near player only)",
+      "repo.game.spawn-upgrade.x.label": "X (world position only)",
+      "repo.game.spawn-upgrade.y.label": "Y (world position only)",
+      "repo.game.spawn-upgrade.z.label": "Z (world position only)",
+      "repo.game.heal-player.title": "Heal player",
+      "repo.game.heal-player.description": "Heal player. Requires host gameplay readiness.",
+      "repo.game.heal-player.playerId.label": "Player",
+      "repo.game.heal-player.amount.label": "Heal amount",
+      "repo.game.revive-player.title": "Revive player",
+      "repo.game.revive-player.description": "Revive player. Requires host gameplay readiness.",
+      "repo.game.revive-player.playerId.label": "Player",
+      "repo.game.clear-enemies.title": "Clear API-spawned enemies",
+      "repo.game.clear-enemies.description": "Clear API-spawned enemies. Requires host gameplay readiness.",
+      "repo.game.despawn-enemy.title": "Despawn API-spawned enemy",
+      "repo.game.despawn-enemy.description": "Despawn API-spawned enemy. Requires host gameplay readiness.",
+      "repo.game.despawn-enemy.enemyId.label": "Spawned enemy instance ID"
+    },
+    "es": {
+      "repo.game.spawn-enemy.title": "Generar enemigo",
+      "repo.game.spawn-enemy.description": "Genera un enemigo. Requiere que el juego del host esté listo.",
+      "repo.game.spawn-enemy.enemyId.label": "Enemigo",
+      "repo.game.spawn-enemy.quantity.label": "Cantidad (en blanco usa la configuración)",
+      "repo.game.spawn-enemy.positionMode.label": "Posición",
+      "repo.game.spawn-enemy.positionMode.empty": "Usar valor predeterminado",
+      "repo.game.spawn-enemy.positionMode.near_player": "Jugador cercano",
+      "repo.game.spawn-enemy.positionMode.random_player": "Jugador aleatorio",
+      "repo.game.spawn-enemy.positionMode.random_valid": "Válido aleatorio",
+      "repo.game.spawn-enemy.positionMode.world_position": "Posición mundial",
+      "repo.game.spawn-enemy.playerId.label": "Jugador (solo jugador cercano)",
+      "repo.game.spawn-enemy.x.label": "X (solo posición mundial)",
+      "repo.game.spawn-enemy.y.label": "Y (solo posición mundial)",
+      "repo.game.spawn-enemy.z.label": "Z (solo posición mundial)",
+      "repo.game.spawn-item.title": "Generar objeto",
+      "repo.game.spawn-item.description": "Genera un objeto. Requiere que el juego del host esté listo.",
+      "repo.game.spawn-item.itemId.label": "Artículo",
+      "repo.game.spawn-item.quantity.label": "Cantidad (en blanco usa la configuración)",
+      "repo.game.spawn-item.positionMode.label": "Posición",
+      "repo.game.spawn-item.positionMode.empty": "Usar valor predeterminado",
+      "repo.game.spawn-item.positionMode.near_player": "Jugador cercano",
+      "repo.game.spawn-item.positionMode.random_player": "Jugador aleatorio",
+      "repo.game.spawn-item.positionMode.random_valid": "Válido aleatorio",
+      "repo.game.spawn-item.positionMode.world_position": "Posición mundial",
+      "repo.game.spawn-item.playerId.label": "Jugador (solo jugador cercano)",
+      "repo.game.spawn-item.x.label": "X (solo posición mundial)",
+      "repo.game.spawn-item.y.label": "Y (solo posición mundial)",
+      "repo.game.spawn-item.z.label": "Z (solo posición mundial)",
+      "repo.game.spawn-valuable.title": "Generar objeto valioso",
+      "repo.game.spawn-valuable.description": "Genera un objeto valioso. Requiere que el juego del host esté listo.",
+      "repo.game.spawn-valuable.valuableId.label": "Valioso",
+      "repo.game.spawn-valuable.quantity.label": "Cantidad (en blanco usa la configuración)",
+      "repo.game.spawn-valuable.positionMode.label": "Posición",
+      "repo.game.spawn-valuable.positionMode.empty": "Usar valor predeterminado",
+      "repo.game.spawn-valuable.positionMode.near_player": "Jugador cercano",
+      "repo.game.spawn-valuable.positionMode.random_player": "Jugador aleatorio",
+      "repo.game.spawn-valuable.positionMode.random_valid": "Válido aleatorio",
+      "repo.game.spawn-valuable.positionMode.world_position": "Posición mundial",
+      "repo.game.spawn-valuable.playerId.label": "Jugador (solo jugador cercano)",
+      "repo.game.spawn-valuable.x.label": "X (solo posición mundial)",
+      "repo.game.spawn-valuable.y.label": "Y (solo posición mundial)",
+      "repo.game.spawn-valuable.z.label": "Z (solo posición mundial)",
+      "repo.game.spawn-upgrade.title": "Generar mejora",
+      "repo.game.spawn-upgrade.description": "Genera una recogida de mejora física; no otorga directamente a un jugador una mejora.",
+      "repo.game.spawn-upgrade.upgradeId.label": "Actualización",
+      "repo.game.spawn-upgrade.quantity.label": "Cantidad (en blanco usa la configuración)",
+      "repo.game.spawn-upgrade.positionMode.label": "Posición",
+      "repo.game.spawn-upgrade.positionMode.empty": "Usar valor predeterminado",
+      "repo.game.spawn-upgrade.positionMode.near_player": "Jugador cercano",
+      "repo.game.spawn-upgrade.positionMode.random_player": "Jugador aleatorio",
+      "repo.game.spawn-upgrade.positionMode.random_valid": "Válido aleatorio",
+      "repo.game.spawn-upgrade.positionMode.world_position": "Posición mundial",
+      "repo.game.spawn-upgrade.playerId.label": "Jugador (solo jugador cercano)",
+      "repo.game.spawn-upgrade.x.label": "X (solo posición mundial)",
+      "repo.game.spawn-upgrade.y.label": "Y (solo posición mundial)",
+      "repo.game.spawn-upgrade.z.label": "Z (solo posición mundial)",
+      "repo.game.heal-player.title": "Curar jugador",
+      "repo.game.heal-player.description": "Cura al jugador. Requiere que el juego del host esté listo.",
+      "repo.game.heal-player.playerId.label": "Jugador",
+      "repo.game.heal-player.amount.label": "Cantidad de curación",
+      "repo.game.revive-player.title": "Reanimar jugador",
+      "repo.game.revive-player.description": "Reanima al jugador. Requiere que el juego del host esté listo.",
+      "repo.game.revive-player.playerId.label": "Jugador",
+      "repo.game.clear-enemies.title": "Eliminar enemigos generados por la API",
+      "repo.game.clear-enemies.description": "Elimina enemigos generados por API. Requiere preparación para el juego del anfitrión.",
+      "repo.game.despawn-enemy.title": "Eliminar enemigo generado por la API",
+      "repo.game.despawn-enemy.description": "Elimina un enemigo generado por la API. Requiere que el juego del host esté listo.",
+      "repo.game.despawn-enemy.enemyId.label": "ID de instancia enemiga generado"
+    },
+    "fr": {
+      "repo.game.spawn-enemy.title": "Faire apparaître un ennemi",
+      "repo.game.spawn-enemy.description": "Fait apparaître un ennemi. Nécessite que le jeu de l’hôte soit prêt.",
+      "repo.game.spawn-enemy.enemyId.label": "Ennemi",
+      "repo.game.spawn-enemy.quantity.label": "Quantité (l’espace vide utilise le réglage)",
+      "repo.game.spawn-enemy.positionMode.label": "Position",
+      "repo.game.spawn-enemy.positionMode.empty": "Utiliser par défaut",
+      "repo.game.spawn-enemy.positionMode.near_player": "Joueur proche",
+      "repo.game.spawn-enemy.positionMode.random_player": "Joueur aléatoire",
+      "repo.game.spawn-enemy.positionMode.random_valid": "Aléatoire valide",
+      "repo.game.spawn-enemy.positionMode.world_position": "Position mondiale",
+      "repo.game.spawn-enemy.playerId.label": "Joueur (proche du joueur uniquement)",
+      "repo.game.spawn-enemy.x.label": "X (position mondiale uniquement)",
+      "repo.game.spawn-enemy.y.label": "Y (position mondiale uniquement)",
+      "repo.game.spawn-enemy.z.label": "Z (position mondiale uniquement)",
+      "repo.game.spawn-item.title": "Faire apparaître un objet",
+      "repo.game.spawn-item.description": "Fait apparaître un objet. Nécessite que le jeu de l’hôte soit prêt.",
+      "repo.game.spawn-item.itemId.label": "Article",
+      "repo.game.spawn-item.quantity.label": "Quantité (l’espace vide utilise le réglage)",
+      "repo.game.spawn-item.positionMode.label": "Position",
+      "repo.game.spawn-item.positionMode.empty": "Utiliser par défaut",
+      "repo.game.spawn-item.positionMode.near_player": "Joueur proche",
+      "repo.game.spawn-item.positionMode.random_player": "Joueur aléatoire",
+      "repo.game.spawn-item.positionMode.random_valid": "Aléatoire valide",
+      "repo.game.spawn-item.positionMode.world_position": "Position mondiale",
+      "repo.game.spawn-item.playerId.label": "Joueur (proche du joueur uniquement)",
+      "repo.game.spawn-item.x.label": "X (position mondiale uniquement)",
+      "repo.game.spawn-item.y.label": "Y (position mondiale uniquement)",
+      "repo.game.spawn-item.z.label": "Z (position mondiale uniquement)",
+      "repo.game.spawn-valuable.title": "Faire apparaître un objet de valeur",
+      "repo.game.spawn-valuable.description": "Fait apparaître un objet de valeur. Nécessite que le jeu de l’hôte soit prêt.",
+      "repo.game.spawn-valuable.valuableId.label": "Précieux",
+      "repo.game.spawn-valuable.quantity.label": "Quantité (l’espace vide utilise le réglage)",
+      "repo.game.spawn-valuable.positionMode.label": "Position",
+      "repo.game.spawn-valuable.positionMode.empty": "Utiliser par défaut",
+      "repo.game.spawn-valuable.positionMode.near_player": "Joueur proche",
+      "repo.game.spawn-valuable.positionMode.random_player": "Joueur aléatoire",
+      "repo.game.spawn-valuable.positionMode.random_valid": "Aléatoire valide",
+      "repo.game.spawn-valuable.positionMode.world_position": "Position mondiale",
+      "repo.game.spawn-valuable.playerId.label": "Joueur (proche du joueur uniquement)",
+      "repo.game.spawn-valuable.x.label": "X (position mondiale uniquement)",
+      "repo.game.spawn-valuable.y.label": "Y (position mondiale uniquement)",
+      "repo.game.spawn-valuable.z.label": "Z (position mondiale uniquement)",
+      "repo.game.spawn-upgrade.title": "Faire apparaître une amélioration",
+      "repo.game.spawn-upgrade.description": "Générez une récupération de mise à niveau physique ; n'accorde pas directement une mise à niveau au joueur.",
+      "repo.game.spawn-upgrade.upgradeId.label": "Mise à niveau",
+      "repo.game.spawn-upgrade.quantity.label": "Quantité (l’espace vide utilise le réglage)",
+      "repo.game.spawn-upgrade.positionMode.label": "Position",
+      "repo.game.spawn-upgrade.positionMode.empty": "Utiliser par défaut",
+      "repo.game.spawn-upgrade.positionMode.near_player": "Joueur proche",
+      "repo.game.spawn-upgrade.positionMode.random_player": "Joueur aléatoire",
+      "repo.game.spawn-upgrade.positionMode.random_valid": "Aléatoire valide",
+      "repo.game.spawn-upgrade.positionMode.world_position": "Position mondiale",
+      "repo.game.spawn-upgrade.playerId.label": "Joueur (proche du joueur uniquement)",
+      "repo.game.spawn-upgrade.x.label": "X (position mondiale uniquement)",
+      "repo.game.spawn-upgrade.y.label": "Y (position mondiale uniquement)",
+      "repo.game.spawn-upgrade.z.label": "Z (position mondiale uniquement)",
+      "repo.game.heal-player.title": "Soigner le joueur",
+      "repo.game.heal-player.description": "Soigne le joueur. Nécessite que le jeu de l’hôte soit prêt.",
+      "repo.game.heal-player.playerId.label": "Joueur",
+      "repo.game.heal-player.amount.label": "Quantité de guérison",
+      "repo.game.revive-player.title": "Réanimer le joueur",
+      "repo.game.revive-player.description": "Réanime le joueur. Nécessite que le jeu de l’hôte soit prêt.",
+      "repo.game.revive-player.playerId.label": "Joueur",
+      "repo.game.clear-enemies.title": "Supprimer les ennemis générés par l’API",
+      "repo.game.clear-enemies.description": "Éliminez les ennemis générés par l'API. Nécessite une préparation au jeu de l'hôte.",
+      "repo.game.despawn-enemy.title": "Supprimer un ennemi généré par l’API",
+      "repo.game.despawn-enemy.description": "Supprime un ennemi généré par l’API. Nécessite que le jeu de l’hôte soit prêt.",
+      "repo.game.despawn-enemy.enemyId.label": "ID d’instance ennemi généré"
+    },
+    "pt": {
+      "repo.game.spawn-enemy.title": "Gerar inimigo",
+      "repo.game.spawn-enemy.description": "Gera um inimigo. Requer que o jogo do host esteja pronto.",
+      "repo.game.spawn-enemy.enemyId.label": "Inimigo",
+      "repo.game.spawn-enemy.quantity.label": "Quantidade (em branco usa a configuração)",
+      "repo.game.spawn-enemy.positionMode.label": "Posição",
+      "repo.game.spawn-enemy.positionMode.empty": "Usar padrão",
+      "repo.game.spawn-enemy.positionMode.near_player": "Jogador próximo",
+      "repo.game.spawn-enemy.positionMode.random_player": "Jogador aleatório",
+      "repo.game.spawn-enemy.positionMode.random_valid": "Válido aleatório",
+      "repo.game.spawn-enemy.positionMode.world_position": "Posição mundial",
+      "repo.game.spawn-enemy.playerId.label": "Player (apenas perto do jogador)",
+      "repo.game.spawn-enemy.x.label": "X (apenas posição mundial)",
+      "repo.game.spawn-enemy.y.label": "Y (apenas posição mundial)",
+      "repo.game.spawn-enemy.z.label": "Z (apenas posição mundial)",
+      "repo.game.spawn-item.title": "Gerar item",
+      "repo.game.spawn-item.description": "Gera um item. Requer que o jogo do host esteja pronto.",
+      "repo.game.spawn-item.itemId.label": "Item",
+      "repo.game.spawn-item.quantity.label": "Quantidade (em branco usa a configuração)",
+      "repo.game.spawn-item.positionMode.label": "Posição",
+      "repo.game.spawn-item.positionMode.empty": "Usar padrão",
+      "repo.game.spawn-item.positionMode.near_player": "Jogador próximo",
+      "repo.game.spawn-item.positionMode.random_player": "Jogador aleatório",
+      "repo.game.spawn-item.positionMode.random_valid": "Válido aleatório",
+      "repo.game.spawn-item.positionMode.world_position": "Posição mundial",
+      "repo.game.spawn-item.playerId.label": "Player (apenas perto do jogador)",
+      "repo.game.spawn-item.x.label": "X (apenas posição mundial)",
+      "repo.game.spawn-item.y.label": "Y (apenas posição mundial)",
+      "repo.game.spawn-item.z.label": "Z (apenas posição mundial)",
+      "repo.game.spawn-valuable.title": "Gerar item valioso",
+      "repo.game.spawn-valuable.description": "Gera um item valioso. Requer que o jogo do host esteja pronto.",
+      "repo.game.spawn-valuable.valuableId.label": "Valioso",
+      "repo.game.spawn-valuable.quantity.label": "Quantidade (em branco usa a configuração)",
+      "repo.game.spawn-valuable.positionMode.label": "Posição",
+      "repo.game.spawn-valuable.positionMode.empty": "Usar padrão",
+      "repo.game.spawn-valuable.positionMode.near_player": "Jogador próximo",
+      "repo.game.spawn-valuable.positionMode.random_player": "Jogador aleatório",
+      "repo.game.spawn-valuable.positionMode.random_valid": "Válido aleatório",
+      "repo.game.spawn-valuable.positionMode.world_position": "Posição mundial",
+      "repo.game.spawn-valuable.playerId.label": "Player (apenas perto do jogador)",
+      "repo.game.spawn-valuable.x.label": "X (apenas posição mundial)",
+      "repo.game.spawn-valuable.y.label": "Y (apenas posição mundial)",
+      "repo.game.spawn-valuable.z.label": "Z (apenas posição mundial)",
+      "repo.game.spawn-upgrade.title": "Gerar melhoria",
+      "repo.game.spawn-upgrade.description": "Gerar uma coleta física de upgrade; não concede diretamente um upgrade ao jogador.",
+      "repo.game.spawn-upgrade.upgradeId.label": "Upgrade",
+      "repo.game.spawn-upgrade.quantity.label": "Quantidade (em branco usa a configuração)",
+      "repo.game.spawn-upgrade.positionMode.label": "Posição",
+      "repo.game.spawn-upgrade.positionMode.empty": "Usar padrão",
+      "repo.game.spawn-upgrade.positionMode.near_player": "Jogador próximo",
+      "repo.game.spawn-upgrade.positionMode.random_player": "Jogador aleatório",
+      "repo.game.spawn-upgrade.positionMode.random_valid": "Válido aleatório",
+      "repo.game.spawn-upgrade.positionMode.world_position": "Posição mundial",
+      "repo.game.spawn-upgrade.playerId.label": "Player (apenas perto do jogador)",
+      "repo.game.spawn-upgrade.x.label": "X (apenas posição mundial)",
+      "repo.game.spawn-upgrade.y.label": "Y (apenas posição mundial)",
+      "repo.game.spawn-upgrade.z.label": "Z (apenas posição mundial)",
+      "repo.game.heal-player.title": "Curar jogador",
+      "repo.game.heal-player.description": "Cura o jogador. Requer que o jogo do host esteja pronto.",
+      "repo.game.heal-player.playerId.label": "Jogador",
+      "repo.game.heal-player.amount.label": "Quantidade de cura",
+      "repo.game.revive-player.title": "Reanimar jogador",
+      "repo.game.revive-player.description": "Reanima o jogador. Requer que o jogo do host esteja pronto.",
+      "repo.game.revive-player.playerId.label": "Jogador",
+      "repo.game.clear-enemies.title": "Remover inimigos gerados pela API",
+      "repo.game.clear-enemies.description": "Elimine inimigos gerados pela API. Requer prontidão para jogar com o host.",
+      "repo.game.despawn-enemy.title": "Remover inimigo gerado pela API",
+      "repo.game.despawn-enemy.description": "Remove um inimigo gerado pela API. Requer que o jogo do host esteja pronto.",
+      "repo.game.despawn-enemy.enemyId.label": "ID de instância inimiga gerada"
+    }
+  }
+}
