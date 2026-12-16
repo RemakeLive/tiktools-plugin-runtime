@@ -1332,7 +1332,7 @@ dependencies = [
 [[package]]
 name = "tiktools-js-abi"
 version = "0.1.0"
-source = "git+https://github.com/RemakeLive/tiktools-js-runtime?rev=b67ef541568e0104ddf1f74f51f658c9e6cef793#b67ef541568e0104ddf1f74f51f658c9e6cef793"
+source = "git+https://github.com/RemakeLive/tiktools-js-runtime?rev=349e9f502a7db21ff9599fc901987d168ad846f2#349e9f502a7db21ff9599fc901987d168ad846f2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1342,7 +1342,7 @@ dependencies = [
 [[package]]
 name = "tiktools-js-client"
 version = "0.1.0"
-source = "git+https://github.com/RemakeLive/tiktools-js-runtime?rev=b67ef541568e0104ddf1f74f51f658c9e6cef793#b67ef541568e0104ddf1f74f51f658c9e6cef793"
+source = "git+https://github.com/RemakeLive/tiktools-js-runtime?rev=349e9f502a7db21ff9599fc901987d168ad846f2#349e9f502a7db21ff9599fc901987d168ad846f2"
 dependencies = [
  "libloading",
  "minisign-verify",
@@ -1356,7 +1356,7 @@ dependencies = [
 [[package]]
 name = "tiktools-js-protocol"
 version = "0.1.0"
-source = "git+https://github.com/RemakeLive/tiktools-js-runtime?rev=b67ef541568e0104ddf1f74f51f658c9e6cef793#b67ef541568e0104ddf1f74f51f658c9e6cef793"
+source = "git+https://github.com/RemakeLive/tiktools-js-runtime?rev=349e9f502a7db21ff9599fc901987d168ad846f2#349e9f502a7db21ff9599fc901987d168ad846f2"
 dependencies = [
  "serde",
  "serde_json",
