@@ -8,11 +8,6 @@ use std::collections::HashSet;
 
 use crate::{EmittedEvent, PluginEventSender};
 
-/// Guest module for push events: `import { emit, emitMany } from
-/// "tiktools:events"`. Installed only for plugins whose manifest requests
-/// publishing.
-pub const EVENTS_CAPABILITY: &str = "tiktools:events";
-
 /// Max serialized bytes of one pushed event (type plus data).
 /// Hotkey-class events are ~100 bytes; 64 KiB leaves wide headroom while
 /// keeping the bounded push bus small under burst.
