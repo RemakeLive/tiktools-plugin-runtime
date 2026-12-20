@@ -1,12 +1,26 @@
 # TikTools Plugin Runtime
 
-Runtime discovery, process transport, QuickJS and native addon support, package format and registry client for TikTools. The application retains installation policy, publisher trust, permissions and user state.
+Runtime discovery, process transport, QuickJS and native addon support, package format, registry client and transactional package installer for TikTools. The application retains installation policy, publisher trust, permissions and user state.
 
 The workspace depends on the shared [plugin SDK](https://github.com/RemakeLive/tiktools-plugin-sdk). Consumers pin a full commit in Cargo.toml. Keep the loader's default features disabled on portable hosts and opt into native plugins and Node-API separately.
 
 Run `cargo test --locked --workspace` with Rust 1.100 or newer. Windows builds need an MSVC developer environment. CI also checks the isolated timeout fixture, Linux musl selection and portable mode. The Node-API fixture under tests is an intentional local mock.
 
 Extracted from RemakeLive/TikTools-app at 18b7bb41a under the MIT license.
+
+## Installer interface
+
+`tiktools-plugin-installer` exposes the transactional package store, installer
+configuration, source resolution, receipt/update management, and job reporting.
+The host supplies `ActivationHooks`, an optional `ArtifactCompiler`, its trust
+store and install policy. Its lifecycle uses prepared packages, preview and
+consent before commit; removal and rollback share the same package-store
+boundary. Application control methods and permission/admission decisions stay
+in TikTools-app.
+
+The crate has unit and integration tests, plus an opt-in staging registry
+test. Its production dependencies leave the process-wide TLS provider to the
+host. Tests initialize a provider in their own process.
 
 ## JavaScript runtime
 
