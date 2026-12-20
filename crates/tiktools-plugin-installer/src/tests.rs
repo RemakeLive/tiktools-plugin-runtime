@@ -2314,7 +2314,7 @@ fn installed_evidence_requires_current_trust_consistent_receipt_and_exact_tree()
         if id == "acme.demo" && version == "1.0.0" && publisher == "acme" && key_id == "acme-1")
     );
 
-    let executable = root.join("plugins/acme.demo/demo-host");
+    let executable = root.join("plugins/acme.demo").join(&prepared.manifest.entry);
     let original = fs::read(&executable).unwrap();
     fs::write(&executable, b"changed").unwrap();
     assert!(store.inspect_verified("acme.demo").is_err());
