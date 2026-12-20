@@ -35,7 +35,7 @@ jobs:
           rustup target add x86_64-unknown-linux-musl
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo nextest run --workspace --locked --no-tests fail
+      - run: cargo nextest run --workspace --locked --no-tests fail --no-fail-fast
       - run: cargo test --workspace --locked --doc
       - if: runner.os == 'Linux'
         run: cargo test --locked -p tiktools-plugin-loader --no-default-features --lib

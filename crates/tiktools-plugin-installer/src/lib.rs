@@ -1,0 +1,42 @@
+mod error;
+mod installer;
+mod jobs;
+mod layout;
+mod locks;
+mod native_libs;
+mod preview;
+mod receipt;
+mod sources;
+mod spec;
+mod updates;
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+#[allow(deprecated)]
+fn ensure_test_crypto_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
+pub use error::{InstallError, InstallErrorCode};
+pub use installer::{
+    ActivationHooks, ArtifactCompiler, CommitOptions, Consent, InstallOutcome,
+    InstalledPackageEvidence, InstalledVersions, Installer, InstallerConfig, LockedPackageStore,
+    NoopHooks, PreparedPackage, SignaturePolicy, DEFAULT_RETAINED_VERSIONS,
+};
+pub use jobs::{
+    JobHandle, JobKind, JobListener, JobProgress, JobRegistry, JobReporter, JobSnapshot, JobStage,
+    JobStatus, NoopReporter,
+};
+pub use layout::{StoreLayout, STAGING_DIRECTORY};
+pub use preview::{ChangeKind, PackagePreview, PermissionDiff, SecurityModel};
+pub use receipt::{
+    CloudArtifactIdentity, InstallReceipt, PackageOrigin, ReceiptStore, RetainedVersion,
+    SignatureState, SignatureStatus, UpdatePolicy,
+};
+pub use sources::{ExpectedRelease, PackageSources, ResolvedSource};
+pub use spec::{PackageSpec, PackageSpecInput};
+pub use updates::{check_updates, update_for_document, UpdateInfo, UpdateKind, UpdateReport};
