@@ -65,7 +65,12 @@ pub(crate) fn try_package_operation(
     }
     match FileExt::try_lock_exclusive(&file) {
         Ok(()) => Ok(PackageOperationLease(file)),
-        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Err(InstallError::busy(label)),
+        Err(error)
+            if error.kind() == io::ErrorKind::WouldBlock
+                || error.raw_os_error() == fs2::lock_contended_error().raw_os_error() =>
+        {
+            Err(InstallError::busy(label))
+        }
         Err(error) => Err(error.into()),
     }
 }
