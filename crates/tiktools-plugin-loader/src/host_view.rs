@@ -10,6 +10,16 @@ use tokio::{
 const FRAME_LIMIT: usize = 1024 * 1024;
 const DEADLINE: Duration = Duration::from_secs(2);
 
+struct KillOnInterruptedExchange<'a>(Option<&'a mut Child>);
+
+impl Drop for KillOnInterruptedExchange<'_> {
+    fn drop(&mut self) {
+        if let Some(child) = self.0.take() {
+            let _ = child.start_kill();
+        }
+    }
+}
+
 pub struct HostViewSession {
     child: Child,
     usable: bool,
@@ -67,7 +77,11 @@ impl HostViewSession {
             self.child.kill().await?;
             return Err(invalid("view worker session was interrupted"));
         }
-        let reply = timeout(DEADLINE, self.exchange(json!({"type":"close"}))).await??;
+        let reply = timeout(
+            DEADLINE,
+            exchange(&mut self.stdin, &mut self.stdout, json!({"type":"close"})),
+        )
+        .await??;
         if reply != json!({"type":"closed"})
             || !timeout(DEADLINE, self.child.wait()).await??.success()
         {
@@ -84,7 +98,10 @@ impl HostViewSession {
         // Invalidate before awaiting so dropping this future cannot reuse
         // a partially written frame or read a stale reply on a later call.
         self.usable = false;
-        let result = match timeout(DEADLINE, self.exchange(frame)).await {
+        let mut guard = KillOnInterruptedExchange(Some(&mut self.child));
+        let result = match timeout(DEADLINE, exchange(&mut self.stdin, &mut self.stdout, frame))
+            .await
+        {
             Ok(Ok(mut reply)) if reply.get("type").and_then(Value::as_str) == Some("view") => reply
                 .as_object_mut()
                 .and_then(|obj| obj.remove("value"))
@@ -95,28 +112,31 @@ impl HostViewSession {
         };
         // A timed-out or interrupted exchange cannot be retried against
         // this stream because it may still contain a buffered reply.
-        if result.is_err() {
-            let _ = self.child.start_kill();
-        } else {
+        if result.is_ok() {
+            guard.0 = None;
             self.usable = true;
         }
         result
     }
 
-    async fn exchange(&mut self, frame: Value) -> io::Result<Value> {
-        let mut bytes = serde_json::to_vec(&frame)?;
-        if bytes.len() >= FRAME_LIMIT {
-            return Err(invalid("view request exceeds frame limit"));
-        }
-        bytes.push(b'\n');
-        self.stdin.write_all(&bytes).await?;
-        self.stdin.flush().await?;
-        self.reply().await
-    }
-
     async fn reply(&mut self) -> io::Result<Value> {
         read_reply(&mut self.stdout).await
     }
+}
+
+async fn exchange(
+    stdin: &mut ChildStdin,
+    stdout: &mut BufReader<ChildStdout>,
+    frame: Value,
+) -> io::Result<Value> {
+    let mut bytes = serde_json::to_vec(&frame)?;
+    if bytes.len() >= FRAME_LIMIT {
+        return Err(invalid("view request exceeds frame limit"));
+    }
+    bytes.push(b'\n');
+    stdin.write_all(&bytes).await?;
+    stdin.flush().await?;
+    read_reply(stdout).await
 }
 
 async fn read_reply(reader: &mut (impl AsyncBufRead + Unpin)) -> io::Result<Value> {
@@ -183,6 +203,41 @@ fn sandbox_command(_executable: &Path) -> io::Result<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn cancelled_event_stops_child_without_dropping_session() {
+        // A local process fixture consumes input but never returns a response.
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "while IFS= read -r line; do :; done"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut session = HostViewSession {
+            stdin: child.stdin.take().unwrap(),
+            stdout: BufReader::new(child.stdout.take().unwrap()),
+            child,
+            usable: true,
+        };
+        let mut event = Box::pin(session.event(json!({"id":"fixture"})));
+        assert!(
+            std::future::poll_fn(|cx| {
+                use std::future::Future;
+                std::task::Poll::Ready(event.as_mut().poll(cx).is_pending())
+            })
+            .await
+        );
+        drop(event);
+        assert!(!session.usable);
+        let exit = timeout(Duration::from_secs(1), session.child.wait())
+            .await
+            .expect("cancelled event must stop the retained session's worker")
+            .unwrap();
+        assert!(!exit.success());
+        assert!(session.event(json!({})).await.is_err());
+    }
 
     #[tokio::test]
     async fn bounded_responses_can_be_read_sequentially() {
