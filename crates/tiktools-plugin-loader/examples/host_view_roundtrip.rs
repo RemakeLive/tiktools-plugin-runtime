@@ -1,6 +1,10 @@
-//! Conformance driver for the separate rquickjs view-worker binary.
-use serde_json::json;
-use std::{fs, path::PathBuf};
+//! Local conformance driver; forwards browser test events through the loader.
+use serde_json::Value;
+use std::{
+    fs,
+    io::{self, BufRead, Write},
+    path::PathBuf,
+};
 use tiktools_plugin_loader::host_view::HostViewSession;
 
 #[tokio::main(flavor = "current_thread")]
@@ -9,10 +13,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let worker = PathBuf::from(args.next().ok_or("pass the worker executable")?);
     let source = fs::read_to_string(args.next().ok_or("pass the fixture source")?)?;
     let (mut session, initial) = HostViewSession::start(&worker, &source).await?;
-    assert_eq!(initial["text"], "Count: 0");
-    let clicked = session.event(json!({"id":"count","type":"click"})).await?;
-    assert_eq!(clicked["text"], "Count: 1");
+    let mut stdout = io::stdout().lock();
+    writeln!(stdout, "{initial}")?;
+    stdout.flush()?;
+    for line in io::stdin().lock().lines() {
+        let event: Value = serde_json::from_str(&line?)?;
+        let view = session.event(event).await?;
+        writeln!(stdout, "{view}")?;
+        stdout.flush()?;
+    }
     session.close().await?;
-    println!("View worker start, event, state and close passed");
     Ok(())
 }
