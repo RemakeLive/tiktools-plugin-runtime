@@ -1,4 +1,4 @@
-//! Supervision for a data-only view worker. Process boundaries are not OS sandboxes.
+//! Experimental Linux sandbox and supervision for a data-only view worker.
 use serde_json::{json, Value};
 use std::{io, path::Path, process::Stdio, time::Duration};
 use tokio::{
@@ -18,17 +18,20 @@ pub struct HostViewSession {
 }
 
 impl HostViewSession {
-    /// The caller must supply an already verified worker path and only
-    /// authorize scripts it trusts. This adapter is not an admission policy.
+    /// Launch the verified worker in the Linux namespace sandbox.
+    ///
+    /// The host must verify the executable before calling this function.
+    /// Refuses to run on unsupported platforms or if Bubblewrap is unavailable.
+    /// This experimental policy is not approval to run arbitrary third-party code.
     pub async fn start(executable: &Path, source: &str) -> io::Result<(Self, Value)> {
         if !executable.is_absolute() || source.len() >= FRAME_LIMIT {
             return Err(invalid("invalid worker path or source size"));
         }
-        let mut child = Command::new(executable)
+        let mut child = sandbox_command(executable)?
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .kill_on_drop(true)
             .spawn()?;
         let mut session = Self {
@@ -126,4 +129,91 @@ impl HostViewSession {
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(target_os = "linux")]
+fn sandbox_command(executable: &Path) -> io::Result<Command> {
+    const BWRAP: &str = "/usr/bin/bwrap";
+    if !Path::new(BWRAP).is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "Bubblewrap is required for host views",
+        ));
+    }
+    let worker = executable.canonicalize()?;
+    if !worker.is_file() {
+        return Err(invalid("view worker must be a regular file"));
+    }
+    let mut command = Command::new(BWRAP);
+    command.args([
+        "--unshare-all",
+        "--die-with-parent",
+        "--new-session",
+        "--cap-drop",
+        "ALL",
+        "--clearenv",
+    ]);
+    // glibc's loader uses distribution-specific paths on Debian and Arch.
+    // Only bind system libraries and the verified worker, not the app tree,
+    // /proc, the user's home, or any plugin files.
+    for path in ["/usr/lib", "/lib", "/lib64"] {
+        if Path::new(path).is_dir() {
+            command.arg("--ro-bind").arg(path).arg(path);
+        }
+    }
+    command
+        .arg("--ro-bind")
+        .arg(worker)
+        .args(["/worker", "--chdir", "/", "--", "/worker"]);
+    Ok(command)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn sandbox_command(_executable: &Path) -> io::Result<Command> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "host view sandbox is Linux-only",
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn nonexistent_worker_never_launches() {
+        let empty = tempfile::tempdir().unwrap();
+        let result =
+            HostViewSession::start(&empty.path().join("missing-worker"), "(() => null)").await;
+        assert!(matches!(result, Err(err) if matches!(
+            err.kind(), io::ErrorKind::NotFound | io::ErrorKind::Unsupported
+        )));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn sandbox_never_uses_an_unsandboxed_command() {
+        if !Path::new("/usr/bin/bwrap").is_file() {
+            assert!(
+                matches!(sandbox_command(Path::new("/bin/sh")), Err(err) if err.kind() == io::ErrorKind::NotFound)
+            );
+            return;
+        }
+        let command = sandbox_command(Path::new("/bin/sh")).unwrap();
+        let command = command.as_std();
+        assert_eq!(command.get_program(), "/usr/bin/bwrap");
+        let args: Vec<_> = command.get_args().collect();
+        for flag in [
+            "--unshare-all",
+            "--die-with-parent",
+            "--clearenv",
+            "--cap-drop",
+        ] {
+            assert!(args.iter().any(|arg| *arg == flag));
+        }
+        for forbidden in ["/home", "/proc", "/run", "/tmp"] {
+            assert!(!args.iter().any(|arg| *arg == forbidden));
+        }
+        assert_eq!(args.last().unwrap(), &"/worker");
+    }
 }
