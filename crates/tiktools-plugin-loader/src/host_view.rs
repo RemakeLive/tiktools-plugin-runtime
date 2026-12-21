@@ -2,7 +2,7 @@
 use serde_json::{json, Value};
 use std::{io, path::Path, process::Stdio, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
     time::timeout,
 };
@@ -115,16 +115,20 @@ impl HostViewSession {
     }
 
     async fn reply(&mut self) -> io::Result<Value> {
-        let mut bytes = Vec::new();
-        let n = (&mut self.stdout)
-            .take((FRAME_LIMIT + 1) as u64)
-            .read_until(b'\n', &mut bytes)
-            .await?;
-        if n == 0 || n > FRAME_LIMIT || bytes.last() != Some(&b'\n') {
-            return Err(invalid("view worker response is missing or too large"));
-        }
-        Ok(serde_json::from_slice(&bytes)?)
+        read_reply(&mut self.stdout).await
     }
+}
+
+async fn read_reply(reader: &mut (impl AsyncBufRead + Unpin)) -> io::Result<Value> {
+    let mut bytes = Vec::new();
+    let n = reader
+        .take((FRAME_LIMIT + 1) as u64)
+        .read_until(b'\n', &mut bytes)
+        .await?;
+    if n == 0 || n > FRAME_LIMIT || bytes.last() != Some(&b'\n') {
+        return Err(invalid("view worker response is missing or too large"));
+    }
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -179,6 +183,56 @@ fn sandbox_command(_executable: &Path) -> io::Result<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn bounded_responses_can_be_read_sequentially() {
+        let mut input = &b"{\"type\":\"ready\",\"version\":1}\n{\"type\":\"closed\"}\n"[..];
+        assert_eq!(
+            read_reply(&mut input).await.unwrap(),
+            json!({"type":"ready","version":1})
+        );
+        assert_eq!(
+            read_reply(&mut input).await.unwrap(),
+            json!({"type":"closed"})
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_incomplete_or_oversized_responses() {
+        // Whitespace padding makes valid JSON of the chosen frame size.
+        let mut at_limit = b"{}".to_vec();
+        at_limit.resize(FRAME_LIMIT - 1, b' ');
+        at_limit.push(b'\n');
+        assert_eq!(
+            read_reply(&mut at_limit.as_slice()).await.unwrap(),
+            json!({})
+        );
+
+        let mut over_limit = at_limit;
+        *over_limit.last_mut().unwrap() = b' ';
+        over_limit.push(b'\n');
+        for mut bytes in [&b""[..], &b"{}"[..], over_limit.as_slice()] {
+            assert_eq!(
+                read_reply(&mut bytes).await.unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn preflight_rejects_relative_workers_and_oversized_sources() {
+        let empty = tempfile::tempdir().unwrap();
+        let oversized = " ".repeat(FRAME_LIMIT);
+        for (path, source) in [
+            (Path::new("relative-worker"), ""),
+            (empty.path(), oversized.as_str()),
+        ] {
+            assert!(matches!(
+                HostViewSession::start(path, source).await,
+                Err(err) if err.kind() == io::ErrorKind::InvalidData
+            ));
+        }
+    }
 
     #[tokio::test]
     async fn nonexistent_worker_never_launches() {
