@@ -9,6 +9,7 @@ mod artifact;
 mod declarative;
 mod discovery;
 mod host_call_channel;
+pub mod host_view;
 mod isolated;
 mod manager;
 mod native;
