@@ -10,9 +10,9 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 
 use crate::{
     archive::normalized_archive_path, pack, pack::staged_entry_name, pack::validate_target,
-    sign_archive, Checksums, KeyId, KeyRole, KeysDocument, PackRequest, PackageArchive,
-    PackageError, PackageErrorKind, Sha256Digest, SigningKey, TrustStore, TrustedKey,
-    CHECKSUMS_FILE,
+    pack_with_runtime_executables, sign_archive, Checksums, KeyId, KeyRole, KeysDocument,
+    PackRequest, PackageArchive, PackageError, PackageErrorKind, Sha256Digest, SigningKey,
+    TrustStore, TrustedKey, CHECKSUMS_FILE,
 };
 
 #[cfg(unix)]
@@ -420,16 +420,24 @@ fn pack_injects_target_without_touching_source_manifest() {
 #[cfg(unix)]
 #[test]
 fn pack_records_unix_modes() {
+    use std::os::unix::fs::PermissionsExt;
     let directory = TempDir::new("pack-modes");
     let (manifest, entry) = source_package(&directory, process_manifest());
+    let provider = directory.join("provider-binary");
+    fs::write(&provider, b"provider").unwrap();
+    let data = directory.join("data-library.so");
+    fs::write(&data, b"data").unwrap();
     let output = directory.join("modes.plugin");
-    pack(&PackRequest {
-        manifest,
-        entry: Some(entry),
-        output: output.clone(),
-        target: Some("linux-x64-gnu".to_owned()),
-        runtime_files: Vec::new(),
-    })
+    pack_with_runtime_executables(
+        &PackRequest {
+            manifest,
+            entry: Some(entry),
+            output: output.clone(),
+            target: Some("linux-x64-gnu".to_owned()),
+            runtime_files: vec![("libwebgpu_dawn.so".to_owned(), data)],
+        },
+        &[(".prebind/artifacts/test/provider".to_owned(), provider)],
+    )
     .unwrap();
     let mut archive = zip::ZipArchive::new(File::open(&output).unwrap()).unwrap();
     assert_eq!(
@@ -441,10 +449,308 @@ fn pack_records_unix_modes() {
     );
     assert_eq!(
         archive
+            .by_name("target-test/.prebind/artifacts/test/provider")
+            .unwrap()
+            .unix_mode(),
+        Some(0o100755)
+    );
+    assert_eq!(
+        archive
+            .by_name("target-test/libwebgpu_dawn.so")
+            .unwrap()
+            .unix_mode(),
+        Some(0o100644)
+    );
+    assert_eq!(
+        archive
             .by_name("target-test/plugin.json")
             .unwrap()
             .unix_mode(),
         Some(0o100644)
+    );
+    drop(archive);
+    let staging = directory.join("staging");
+    fs::create_dir_all(&staging).unwrap();
+    PackageArchive::open(&output)
+        .unwrap()
+        .extract(&staging)
+        .unwrap();
+    let extracted_provider =
+        fs::metadata(staging.join("target-test/.prebind/artifacts/test/provider")).unwrap();
+    assert_eq!(
+        extracted_provider.permissions().mode() & 0o777,
+        0o755,
+        "runtime executable extracts with its executable mode"
+    );
+    let extracted_data = fs::metadata(staging.join("target-test/libwebgpu_dawn.so")).unwrap();
+    assert_eq!(
+        extracted_data.permissions().mode() & 0o777,
+        0o644,
+        "data runtime file extracts without executable bits"
+    );
+    // prebind-lite refuses to spawn providers from trees other users can
+    // write, so every directory extraction creates is owner-private.
+    for nested in [
+        "target-test/.prebind",
+        "target-test/.prebind/artifacts",
+        "target-test/.prebind/artifacts/test",
+    ] {
+        let mode = fs::metadata(staging.join(nested))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o077,
+            0,
+            "extracted directory {nested} must be owner-private, got {mode:o}"
+        );
+    }
+}
+
+#[test]
+fn pack_rejects_runtime_executables_for_non_process_runtimes() {
+    for runtime in ["native", "wasm", "declarative", "napi-vm"] {
+        let directory = TempDir::new("pack-exec-runtime");
+        let mut manifest = process_manifest();
+        manifest["runtime"] = serde_json::json!(runtime);
+        if runtime == "declarative" {
+            manifest["entry"] = serde_json::json!("");
+        }
+        let (manifest, entry) = source_package(&directory, manifest);
+        let provider = directory.join("provider");
+        fs::write(&provider, b"provider").unwrap();
+        let result = pack_with_runtime_executables(
+            &PackRequest {
+                manifest,
+                entry: (runtime != "declarative").then_some(entry),
+                output: directory.join("out.plugin"),
+                target: None,
+                runtime_files: Vec::new(),
+            },
+            &[(".prebind/provider".to_owned(), provider)],
+        );
+        assert!(
+            result.is_err(),
+            "runtime executables must be rejected for the {runtime} runtime"
+        );
+    }
+}
+
+#[test]
+fn pack_rejects_unsafe_runtime_executable_paths() {
+    let cases: &[&str] = &[
+        "../provider",
+        "a/../provider",
+        ".prebind/../provider",
+        "./provider",
+        "a/./provider",
+        "nested\\provider",
+        "provider/",
+        "plugin.json",
+        "checksums.json",
+        "signature.json",
+        "ChEcKsUmS.JsOn/provider",
+        "SIGNATURE.JSON/nested/provider",
+        ".devcache/provider",
+        ".prebind/.devcache/provider",
+    ];
+    for case in cases {
+        let directory = TempDir::new("pack-exec-path");
+        let (manifest, entry) = source_package(&directory, process_manifest());
+        let provider = directory.join("provider");
+        fs::write(&provider, b"provider").unwrap();
+        let result = pack_with_runtime_executables(
+            &PackRequest {
+                manifest,
+                entry: Some(entry),
+                output: directory.join("out.plugin"),
+                target: Some("linux-x64-gnu".to_owned()),
+                runtime_files: Vec::new(),
+            },
+            &[((*case).to_owned(), provider)],
+        );
+        assert!(result.is_err(), "path `{case}` must be rejected");
+    }
+}
+
+#[test]
+fn pack_runtime_executables_enforce_ascii_and_shared_dir_aliases() {
+    let directory = TempDir::new("pack-exec-ascii");
+    let provider = directory.join("provider");
+    fs::write(&provider, b"provider").unwrap();
+    let data = directory.join("data-file");
+    fs::write(&data, b"data").unwrap();
+    let (manifest, entry) = source_package(&directory, process_manifest());
+    let request = |output: &str, runtime_files: Vec<(String, PathBuf)>| PackRequest {
+        manifest: manifest.clone(),
+        entry: Some(entry.clone()),
+        output: directory.join(output),
+        target: Some("linux-x64-gnu".to_owned()),
+        runtime_files,
+    };
+
+    // Mixed-case shared directories conflict even with different leaves:
+    // `bin` and `BIN` are the same directory on case-insensitive filesystems.
+    let result = pack_with_runtime_executables(
+        &request("out1.plugin", vec![("bin/a".to_owned(), data.clone())]),
+        &[("BIN/b".to_owned(), provider.clone())],
+    );
+    assert!(
+        result.is_err(),
+        "bin/a vs BIN/b must conflict through the aliased shared directory"
+    );
+
+    // Consistent-case parallel siblings share the exact same directory and
+    // diverge only at the leaf: no conflict, packaging succeeds.
+    let result = pack_with_runtime_executables(
+        &request("out2.plugin", vec![("bin/a".to_owned(), data.clone())]),
+        &[("bin/b".to_owned(), provider.clone())],
+    );
+    assert!(
+        result.is_ok(),
+        "bin/a and bin/b are parallel siblings and must pack: {:?}",
+        result.err()
+    );
+
+    // A non-ASCII executable archive path is rejected outright.
+    let result = pack_with_runtime_executables(
+        &request("out3.plugin", Vec::new()),
+        &[("bin/\u{c9}clair".to_owned(), provider.clone())],
+    );
+    assert!(
+        result.is_err(),
+        "non-ASCII executable path must be rejected"
+    );
+
+    // A non-ASCII path already inside the package is rejected only when
+    // opting into executable packaging.
+    let unicode_data = vec![("data/caf\u{e9}".to_owned(), data.clone())];
+    let result = pack_with_runtime_executables(
+        &request("out4.plugin", unicode_data.clone()),
+        &[("bin/b".to_owned(), provider.clone())],
+    );
+    assert!(
+        result.is_err(),
+        "non-ASCII packed file must be rejected once executables opt in"
+    );
+    let result = pack_with_runtime_executables(&request("out5.plugin", unicode_data), &[]);
+    assert!(
+        result.is_ok(),
+        "legacy packing without executables still accepts Unicode names: {:?}",
+        result.err()
+    );
+}
+
+#[test]
+fn pack_rejects_runtime_executable_case_collisions() {
+    let directory = TempDir::new("pack-exec-case");
+    let (manifest, entry) = source_package(&directory, process_manifest());
+    let provider = directory.join("provider");
+    fs::write(&provider, b"provider").unwrap();
+    // `.prebind/PROVIDER` collides case-insensitively with `.prebind/provider`
+    // in the same explicit list.
+    let result = pack_with_runtime_executables(
+        &PackRequest {
+            manifest: manifest.clone(),
+            entry: Some(entry.clone()),
+            output: directory.join("out.plugin"),
+            target: Some("linux-x64-gnu".to_owned()),
+            runtime_files: Vec::new(),
+        },
+        &[
+            (".prebind/provider".to_owned(), provider.clone()),
+            (".prebind/PROVIDER".to_owned(), provider.clone()),
+        ],
+    );
+    assert!(result.is_err(), "case collision inside the explicit list");
+    // `.prebind/Provider` collides case-insensitively with a data runtime file
+    // packed earlier in the same archive.
+    let data = directory.join("data-file");
+    fs::write(&data, b"data").unwrap();
+    let result = pack_with_runtime_executables(
+        &PackRequest {
+            manifest,
+            entry: Some(entry),
+            output: directory.join("out2.plugin"),
+            target: Some("linux-x64-gnu".to_owned()),
+            runtime_files: vec![(".prebind/Provider".to_owned(), data)],
+        },
+        &[(".prebind/provider".to_owned(), provider)],
+    );
+    assert!(result.is_err(), "case collision against packed data files");
+
+    // A data file at `.prebind` and an executable at `.prebind/provider`
+    // conflict in either direction: extraction cannot represent a path as
+    // both file and directory.
+    for (data_path, executable_path) in [
+        (".prebind", ".prebind/provider"),
+        (".prebind/provider/extra", ".prebind/provider"),
+    ] {
+        let directory = TempDir::new("pack-exec-nesting");
+        let (manifest, entry) = source_package(&directory, process_manifest());
+        let data = directory.join("data-file");
+        fs::write(&data, b"data").unwrap();
+        let provider = directory.join("provider");
+        fs::write(&provider, b"provider").unwrap();
+        let result = pack_with_runtime_executables(
+            &PackRequest {
+                manifest,
+                entry: Some(entry),
+                output: directory.join("out.plugin"),
+                target: Some("linux-x64-gnu".to_owned()),
+                runtime_files: vec![(data_path.to_owned(), data)],
+            },
+            &[(executable_path.to_owned(), provider)],
+        );
+        assert!(
+            result.is_err(),
+            "{data_path} vs {executable_path} must be rejected as a file/directory conflict"
+        );
+    }
+
+    // Generated root names are reserved across case: the signer writes
+    // checksums.json after packing, and a case-variant alias would extract
+    // over it on case-insensitive filesystems.
+    let directory = TempDir::new("pack-exec-reserved-case");
+    let (manifest, entry) = source_package(&directory, process_manifest());
+    let provider = directory.join("provider");
+    fs::write(&provider, b"provider").unwrap();
+    let result = pack_with_runtime_executables(
+        &PackRequest {
+            manifest,
+            entry: Some(entry),
+            output: directory.join("out.plugin"),
+            target: Some("linux-x64-gnu".to_owned()),
+            runtime_files: Vec::new(),
+        },
+        &[("CHECKSUMS.JSON".to_owned(), provider)],
+    );
+    assert!(result.is_err(), "case-variant of a generated root name");
+}
+
+#[cfg(unix)]
+#[test]
+fn pack_rejects_symlinked_runtime_executable() {
+    use std::os::unix::fs::symlink;
+    let directory = TempDir::new("pack-exec-symlink");
+    let (manifest, entry) = source_package(&directory, process_manifest());
+    let target = directory.join("provider-real");
+    fs::write(&target, b"provider").unwrap();
+    let link = directory.join("provider-link");
+    symlink(&target, &link).unwrap();
+    let result = pack_with_runtime_executables(
+        &PackRequest {
+            manifest,
+            entry: Some(entry),
+            output: directory.join("out.plugin"),
+            target: Some("linux-x64-gnu".to_owned()),
+            runtime_files: Vec::new(),
+        },
+        &[(".prebind/provider".to_owned(), link)],
+    );
+    assert!(
+        result.is_err(),
+        "symlinked runtime executable must be rejected"
     );
 }
 

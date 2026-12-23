@@ -17,7 +17,7 @@ pub use archive::{
 pub use checksums::Checksums;
 pub use digest::{Sha256Digest, Sha256Hasher};
 pub use error::{PackageError, PackageErrorKind};
-pub use pack::{pack, sign_archive, PackOutput, PackRequest};
+pub use pack::{pack, pack_with_runtime_executables, sign_archive, PackOutput, PackRequest};
 pub use signing::{
     DetachedSignature, KeyId, PackageSignature, PublicKey, SigningKey, SIGNATURE_ALGORITHM,
 };

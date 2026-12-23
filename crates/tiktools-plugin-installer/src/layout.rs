@@ -158,7 +158,15 @@ pub(crate) fn move_dir(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 fn copy_dir(source: &Path, destination: &Path) -> io::Result<()> {
-    fs::create_dir_all(destination)?;
+    // On Unix, keep new directories private while copying, then restore
+    // source permissions. move_dir or the previous recursion creates the parent.
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(destination)?;
     for entry in fs::read_dir(source)? {
         let entry = entry?;
         let target = destination.join(entry.file_name());
@@ -175,5 +183,51 @@ fn copy_dir(source: &Path, destination: &Path) -> io::Result<()> {
             fs::copy(entry.path(), &target)?;
         }
     }
+    #[cfg(unix)]
+    fs::set_permissions(destination, fs::metadata(source)?.permissions())?;
     Ok(())
+}
+
+#[cfg(all(unix, test))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn copy_dir_restores_exact_permissions_after_a_private_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source");
+        let nested = source.join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(&nested, fs::Permissions::from_mode(0o700)).unwrap();
+        let executable = nested.join("run-me");
+        fs::write(&executable, b"binary").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let destination = root.path().join("destination");
+        copy_dir(&source, &destination).unwrap();
+
+        assert_eq!(
+            fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "copied root must carry the exact source permissions"
+        );
+        assert_eq!(
+            fs::metadata(destination.join("nested"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700,
+            "copied nested directory must carry the exact source permissions"
+        );
+        let copied = destination.join("nested").join("run-me");
+        assert!(copied.is_file(), "executable payload must be copied");
+        assert_eq!(
+            fs::metadata(&copied).unwrap().permissions().mode() & 0o111,
+            0o111,
+            "executable bit must survive the copy"
+        );
+    }
 }

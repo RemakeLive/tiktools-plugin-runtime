@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, File},
     io::Write,
@@ -40,6 +40,19 @@ pub struct PackOutput {
 }
 
 pub fn pack(request: &PackRequest) -> Result<PackOutput, PackageError> {
+    pack_with_runtime_executables(request, &[])
+}
+
+/// Packs the plugin with extra runtime executables beside the entry. Opting
+/// into runtime executables constrains every archive path in the package —
+/// loose files, data runtime files and the executables themselves — to ASCII,
+/// because the whole set participates in case-insensitive alias detection;
+/// paths of source files on disk stay unrestricted. Packing without runtime
+/// executables keeps accepting existing archive names, Unicode included.
+pub fn pack_with_runtime_executables(
+    request: &PackRequest,
+    runtime_executables: &[(String, PathBuf)],
+) -> Result<PackOutput, PackageError> {
     let has_extension = request
         .output
         .extension()
@@ -199,6 +212,66 @@ pub fn pack(request: &PackRequest) -> Result<PackOutput, PackageError> {
         insert_file(&mut files, relative, bytes)?;
     }
 
+    if !runtime_executables.is_empty() && manifest.runtime != PluginRuntimeKind::Process {
+        return Err(PackageError::invalid(
+            "runtime executables require a process plugin runtime",
+        ));
+    }
+    let mut executable_paths = BTreeSet::new();
+    if executable {
+        if let Some(staged) = &staged_entry {
+            executable_paths.insert(staged.as_str());
+        }
+    }
+    let mut packed_components = Vec::new();
+    if !runtime_executables.is_empty() {
+        for path in files.keys() {
+            if !path.is_ascii() {
+                return Err(PackageError::UnsafePath(path.clone()));
+            }
+            packed_components.push(normalized_components(path));
+        }
+    }
+    for (relative, source) in runtime_executables {
+        // Runtime executables ship next to the entry and must unpack with the
+        // executable bit, so their archive paths are held to a stricter
+        // canonical form than data runtime files: plain slash-separated
+        // components with no backslash aliases or dot components, and never a
+        // name the packer or signer generates itself.
+        if !is_safe_relative_path(relative)
+            || relative.contains('\\')
+            || relative
+                .split('/')
+                .any(|part| part == "." || part == ".devcache")
+            || relative
+                .split('/')
+                .next()
+                .is_some_and(is_generated_root_name)
+            || !relative.is_ascii()
+        {
+            return Err(PackageError::UnsafePath(relative.clone()));
+        }
+        let candidate = normalized_components(relative);
+        if packed_components
+            .iter()
+            .any(|other| paths_conflict(&candidate, other))
+        {
+            return Err(PackageError::invalid(format!(
+                "runtime executable {relative} collides with another packed file on case-insensitive filesystems; rename one"
+            )));
+        }
+        let metadata = fs::symlink_metadata(source)?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(PackageError::invalid(format!(
+                "runtime executable must be a regular, non-symlink file: {}",
+                source.display()
+            )));
+        }
+        insert_file(&mut files, relative, fs::read(source)?)?;
+        executable_paths.insert(relative.as_str());
+        packed_components.push(candidate);
+    }
+
     let mut checksums = Checksums::default();
     for (path, bytes) in &files {
         checksums.insert(path.clone(), Sha256Digest::of_bytes(bytes));
@@ -211,12 +284,7 @@ pub fn pack(request: &PackRequest) -> Result<PackOutput, PackageError> {
     }
     let temporary = output.with_extension("plugin.tmp");
     let _ = fs::remove_file(&temporary);
-    write_archive(
-        &temporary,
-        &manifest.id,
-        &files,
-        staged_entry.as_deref().filter(|_| executable),
-    )?;
+    write_archive(&temporary, &manifest.id, &files, &executable_paths)?;
     replace_file(&temporary, &output)?;
     let archive = PackageArchive::open(&output)?;
     Ok(PackOutput {
@@ -403,6 +471,36 @@ fn collect_directory(
     Ok(())
 }
 
+fn is_generated_root_name(relative: &str) -> bool {
+    let lowered = relative.to_ascii_lowercase();
+    [MANIFEST_FILE, CHECKSUMS_FILE, SIGNATURE_FILE].contains(&lowered.as_str())
+}
+
+fn normalized_components(path: &str) -> Vec<String> {
+    path.replace('\\', "/")
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Case-insensitive alias detection over normalized path components: shared
+/// components that differ only in ASCII case collide on case-insensitive
+/// filesystems even when the leaf names below them diverge, and exhausting
+/// the shorter side means the paths are equal or one is an ancestor of the
+/// other — impossible to extract as a file/directory pair anywhere.
+fn paths_conflict(first: &[String], second: &[String]) -> bool {
+    for (one, two) in first.iter().zip(second) {
+        if !one.eq_ignore_ascii_case(two) {
+            return false;
+        }
+        if one != two {
+            return true;
+        }
+    }
+    true
+}
+
 fn insert_file(
     files: &mut BTreeMap<String, Vec<u8>>,
     path: &str,
@@ -421,11 +519,11 @@ fn write_archive(
     path: &Path,
     plugin_id: &str,
     files: &BTreeMap<String, Vec<u8>>,
-    executable_entry: Option<&str>,
+    executable_paths: &BTreeSet<&str>,
 ) -> Result<(), PackageError> {
     let mut writer = ZipWriter::new(File::create(path)?);
     for (relative, bytes) in files {
-        let mode = if Some(relative.as_str()) == executable_entry {
+        let mode = if executable_paths.contains(relative.as_str()) {
             0o755
         } else {
             0o644
