@@ -43,6 +43,12 @@ pub fn pack(request: &PackRequest) -> Result<PackOutput, PackageError> {
     pack_with_runtime_executables(request, &[])
 }
 
+/// Packs the plugin with extra runtime executables beside the entry. Opting
+/// into runtime executables constrains every archive path in the package —
+/// loose files, data runtime files and the executables themselves — to ASCII,
+/// because the whole set participates in case-insensitive alias detection;
+/// paths of source files on disk stay unrestricted. Packing without runtime
+/// executables keeps accepting existing archive names, Unicode included.
 pub fn pack_with_runtime_executables(
     request: &PackRequest,
     runtime_executables: &[(String, PathBuf)],
@@ -217,6 +223,15 @@ pub fn pack_with_runtime_executables(
             executable_paths.insert(staged.as_str());
         }
     }
+    let mut packed_components = Vec::new();
+    if !runtime_executables.is_empty() {
+        for path in files.keys() {
+            if !path.is_ascii() {
+                return Err(PackageError::UnsafePath(path.clone()));
+            }
+            packed_components.push(normalized_components(path));
+        }
+    }
     for (relative, source) in runtime_executables {
         // Runtime executables ship next to the entry and must unpack with the
         // executable bit, so their archive paths are held to a stricter
@@ -232,21 +247,15 @@ pub fn pack_with_runtime_executables(
                 .split('/')
                 .next()
                 .is_some_and(is_generated_root_name)
+            || !relative.is_ascii()
         {
             return Err(PackageError::UnsafePath(relative.clone()));
         }
         let candidate = normalized_components(relative);
-        if files.keys().any(|existing| {
-            let other = normalized_components(existing);
-            // Equality collides on case-insensitive filesystems, and a file at
-            // either side of an ancestor/descendant pair makes extraction
-            // impossible on every filesystem: the ancestor would have to be a
-            // file and a directory at once.
-            candidate
-                .iter()
-                .zip(other.iter())
-                .all(|(one, two)| one == two)
-        }) {
+        if packed_components
+            .iter()
+            .any(|other| paths_conflict(&candidate, other))
+        {
             return Err(PackageError::invalid(format!(
                 "runtime executable {relative} collides with another packed file on case-insensitive filesystems; rename one"
             )));
@@ -260,6 +269,7 @@ pub fn pack_with_runtime_executables(
         }
         insert_file(&mut files, relative, fs::read(source)?)?;
         executable_paths.insert(relative.as_str());
+        packed_components.push(candidate);
     }
 
     let mut checksums = Checksums::default();
@@ -470,8 +480,25 @@ fn normalized_components(path: &str) -> Vec<String> {
     path.replace('\\', "/")
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
-        .map(|part| part.to_ascii_lowercase())
+        .map(str::to_owned)
         .collect()
+}
+
+/// Case-insensitive alias detection over normalized path components: shared
+/// components that differ only in ASCII case collide on case-insensitive
+/// filesystems even when the leaf names below them diverge, and exhausting
+/// the shorter side means the paths are equal or one is an ancestor of the
+/// other — impossible to extract as a file/directory pair anywhere.
+fn paths_conflict(first: &[String], second: &[String]) -> bool {
+    for (one, two) in first.iter().zip(second) {
+        if !one.eq_ignore_ascii_case(two) {
+            return false;
+        }
+        if one != two {
+            return true;
+        }
+    }
+    true
 }
 
 fn insert_file(

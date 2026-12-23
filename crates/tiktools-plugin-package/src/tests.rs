@@ -574,6 +574,74 @@ fn pack_rejects_unsafe_runtime_executable_paths() {
 }
 
 #[test]
+fn pack_runtime_executables_enforce_ascii_and_shared_dir_aliases() {
+    let directory = TempDir::new("pack-exec-ascii");
+    let provider = directory.join("provider");
+    fs::write(&provider, b"provider").unwrap();
+    let data = directory.join("data-file");
+    fs::write(&data, b"data").unwrap();
+    let (manifest, entry) = source_package(&directory, process_manifest());
+    let request = |output: &str, runtime_files: Vec<(String, PathBuf)>| PackRequest {
+        manifest: manifest.clone(),
+        entry: Some(entry.clone()),
+        output: directory.join(output),
+        target: Some("linux-x64-gnu".to_owned()),
+        runtime_files,
+    };
+
+    // Mixed-case shared directories conflict even with different leaves:
+    // `bin` and `BIN` are the same directory on case-insensitive filesystems.
+    let result = pack_with_runtime_executables(
+        &request("out1.plugin", vec![("bin/a".to_owned(), data.clone())]),
+        &[("BIN/b".to_owned(), provider.clone())],
+    );
+    assert!(
+        result.is_err(),
+        "bin/a vs BIN/b must conflict through the aliased shared directory"
+    );
+
+    // Consistent-case parallel siblings share the exact same directory and
+    // diverge only at the leaf: no conflict, packaging succeeds.
+    let result = pack_with_runtime_executables(
+        &request("out2.plugin", vec![("bin/a".to_owned(), data.clone())]),
+        &[("bin/b".to_owned(), provider.clone())],
+    );
+    assert!(
+        result.is_ok(),
+        "bin/a and bin/b are parallel siblings and must pack: {:?}",
+        result.err()
+    );
+
+    // A non-ASCII executable archive path is rejected outright.
+    let result = pack_with_runtime_executables(
+        &request("out3.plugin", Vec::new()),
+        &[("bin/\u{c9}clair".to_owned(), provider.clone())],
+    );
+    assert!(
+        result.is_err(),
+        "non-ASCII executable path must be rejected"
+    );
+
+    // A non-ASCII path already inside the package is rejected only when
+    // opting into executable packaging.
+    let unicode_data = vec![("data/caf\u{e9}".to_owned(), data.clone())];
+    let result = pack_with_runtime_executables(
+        &request("out4.plugin", unicode_data.clone()),
+        &[("bin/b".to_owned(), provider.clone())],
+    );
+    assert!(
+        result.is_err(),
+        "non-ASCII packed file must be rejected once executables opt in"
+    );
+    let result = pack_with_runtime_executables(&request("out5.plugin", unicode_data), &[]);
+    assert!(
+        result.is_ok(),
+        "legacy packing without executables still accepts Unicode names: {:?}",
+        result.err()
+    );
+}
+
+#[test]
 fn pack_rejects_runtime_executable_case_collisions() {
     let directory = TempDir::new("pack-exec-case");
     let (manifest, entry) = source_package(&directory, process_manifest());
