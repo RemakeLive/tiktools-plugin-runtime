@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     fs::{self, File},
     io::Write,
@@ -40,6 +40,13 @@ pub struct PackOutput {
 }
 
 pub fn pack(request: &PackRequest) -> Result<PackOutput, PackageError> {
+    pack_with_runtime_executables(request, &[])
+}
+
+pub fn pack_with_runtime_executables(
+    request: &PackRequest,
+    runtime_executables: &[(String, PathBuf)],
+) -> Result<PackOutput, PackageError> {
     let has_extension = request
         .output
         .extension()
@@ -199,6 +206,59 @@ pub fn pack(request: &PackRequest) -> Result<PackOutput, PackageError> {
         insert_file(&mut files, relative, bytes)?;
     }
 
+    if !runtime_executables.is_empty() && manifest.runtime != PluginRuntimeKind::Process {
+        return Err(PackageError::invalid(
+            "runtime executables require a process plugin runtime",
+        ));
+    }
+    let mut executable_paths = BTreeSet::new();
+    if executable {
+        if let Some(staged) = &staged_entry {
+            executable_paths.insert(staged.as_str());
+        }
+    }
+    for (relative, source) in runtime_executables {
+        // Runtime executables ship next to the entry and must unpack with the
+        // executable bit, so their archive paths are held to a stricter
+        // canonical form than data runtime files: plain slash-separated
+        // components with no backslash aliases or dot components, and never a
+        // name the packer or signer generates itself.
+        if !is_safe_relative_path(relative)
+            || relative.contains('\\')
+            || relative
+                .split('/')
+                .any(|part| part == "." || part == ".devcache")
+            || (!relative.contains('/') && is_generated_root_name(relative))
+        {
+            return Err(PackageError::UnsafePath(relative.clone()));
+        }
+        let candidate = normalized_components(relative);
+        if files.keys().any(|existing| {
+            let other = normalized_components(existing);
+            // Equality collides on case-insensitive filesystems, and a file at
+            // either side of an ancestor/descendant pair makes extraction
+            // impossible on every filesystem: the ancestor would have to be a
+            // file and a directory at once.
+            candidate
+                .iter()
+                .zip(other.iter())
+                .all(|(one, two)| one == two)
+        }) {
+            return Err(PackageError::invalid(format!(
+                "runtime executable {relative} collides with another packed file on case-insensitive filesystems; rename one"
+            )));
+        }
+        let metadata = fs::symlink_metadata(source)?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(PackageError::invalid(format!(
+                "runtime executable must be a regular, non-symlink file: {}",
+                source.display()
+            )));
+        }
+        insert_file(&mut files, relative, fs::read(source)?)?;
+        executable_paths.insert(relative.as_str());
+    }
+
     let mut checksums = Checksums::default();
     for (path, bytes) in &files {
         checksums.insert(path.clone(), Sha256Digest::of_bytes(bytes));
@@ -211,12 +271,7 @@ pub fn pack(request: &PackRequest) -> Result<PackOutput, PackageError> {
     }
     let temporary = output.with_extension("plugin.tmp");
     let _ = fs::remove_file(&temporary);
-    write_archive(
-        &temporary,
-        &manifest.id,
-        &files,
-        staged_entry.as_deref().filter(|_| executable),
-    )?;
+    write_archive(&temporary, &manifest.id, &files, &executable_paths)?;
     replace_file(&temporary, &output)?;
     let archive = PackageArchive::open(&output)?;
     Ok(PackOutput {
@@ -403,6 +458,19 @@ fn collect_directory(
     Ok(())
 }
 
+fn is_generated_root_name(relative: &str) -> bool {
+    let lowered = relative.to_ascii_lowercase();
+    [MANIFEST_FILE, CHECKSUMS_FILE, SIGNATURE_FILE].contains(&lowered.as_str())
+}
+
+fn normalized_components(path: &str) -> Vec<String> {
+    path.replace('\\', "/")
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .map(|part| part.to_ascii_lowercase())
+        .collect()
+}
+
 fn insert_file(
     files: &mut BTreeMap<String, Vec<u8>>,
     path: &str,
@@ -421,11 +489,11 @@ fn write_archive(
     path: &Path,
     plugin_id: &str,
     files: &BTreeMap<String, Vec<u8>>,
-    executable_entry: Option<&str>,
+    executable_paths: &BTreeSet<&str>,
 ) -> Result<(), PackageError> {
     let mut writer = ZipWriter::new(File::create(path)?);
     for (relative, bytes) in files {
-        let mode = if Some(relative.as_str()) == executable_entry {
+        let mode = if executable_paths.contains(relative.as_str()) {
             0o755
         } else {
             0o644
