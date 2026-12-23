@@ -549,6 +549,8 @@ fn pack_rejects_unsafe_runtime_executable_paths() {
         "plugin.json",
         "checksums.json",
         "signature.json",
+        "ChEcKsUmS.JsOn/provider",
+        "SIGNATURE.JSON/nested/provider",
         ".devcache/provider",
         ".prebind/.devcache/provider",
     ];

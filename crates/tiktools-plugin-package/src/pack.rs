@@ -228,7 +228,10 @@ pub fn pack_with_runtime_executables(
             || relative
                 .split('/')
                 .any(|part| part == "." || part == ".devcache")
-            || (!relative.contains('/') && is_generated_root_name(relative))
+            || relative
+                .split('/')
+                .next()
+                .is_some_and(is_generated_root_name)
         {
             return Err(PackageError::UnsafePath(relative.clone()));
         }
