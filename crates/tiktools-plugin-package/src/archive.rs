@@ -146,7 +146,7 @@ impl PackageArchive {
             }
             let destination = staging.join(&relative);
             if entry.is_dir() {
-                fs::create_dir_all(&destination)?;
+                create_extract_directories(&destination)?;
                 continue;
             }
             extracted_bytes = extracted_bytes.saturating_add(entry.size());
@@ -154,7 +154,7 @@ impl PackageArchive {
                 return Err(PackageError::ExpandsTooLarge);
             }
             if let Some(parent) = destination.parent() {
-                fs::create_dir_all(parent)?;
+                create_extract_directories(parent)?;
             }
             let mut output = File::create(&destination)?;
             let copied = io::copy(&mut (&mut entry).take(MAX_EXTRACTED_BYTES + 1), &mut output)?;
@@ -291,6 +291,18 @@ fn validate_extracted_tree(root: &Path) -> Result<(), PackageError> {
         }
     }
     Ok(())
+}
+
+// Keep newly extracted directories private without changing the caller's staging root.
+fn create_extract_directories(path: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)
 }
 
 #[cfg(unix)]
