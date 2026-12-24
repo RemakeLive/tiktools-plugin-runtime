@@ -163,15 +163,15 @@ mod tests {
     #[test]
     fn parses_supported_repository_inputs() {
         for input in [
-            "nglmercer/plugins-example-tiktools",
-            "github:nglmercer/plugins-example-tiktools",
-            "github.com/nglmercer/plugins-example-tiktools",
-            "https://github.com/nglmercer/plugins-example-tiktools",
-            "https://github.com/nglmercer/plugins-example-tiktools/releases/tag/v0.2.0",
+            "RemakeLive/plugins-example-tiktools",
+            "github:RemakeLive/plugins-example-tiktools",
+            "github.com/RemakeLive/plugins-example-tiktools",
+            "https://github.com/RemakeLive/plugins-example-tiktools",
+            "https://github.com/RemakeLive/plugins-example-tiktools/releases/tag/v0.2.0",
         ] {
             assert_eq!(
                 parse_query(input).unwrap().slug(),
-                "nglmercer/plugins-example-tiktools"
+                "remakelive/plugins-example-tiktools"
             );
         }
         assert!(parse_query("not a repo").is_none());
@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn registry_encoding_round_trips_without_slashes() {
-        let repo = parse_query("nglmercer/plugins-example-tiktools").unwrap();
+        let repo = parse_query("RemakeLive/plugins-example-tiktools").unwrap();
         let encoded = encode_registry(&repo);
         assert!(!encoded.contains('/'));
         assert_eq!(decode_registry(&encoded).unwrap(), repo);

@@ -12,7 +12,7 @@
     "games",
     "integrations"
   ],
-  "repository": "https://github.com/nglmercer/plugins-example-tiktools",
+  "repository": "https://github.com/RemakeLive/plugins-example-tiktools",
   "description": "Control R.E.P.O. gameplay through its local REST API.",
   "icon": "terminal",
   "tags": [
